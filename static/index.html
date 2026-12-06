@@ -18,6 +18,13 @@
     --text: #f2f2f7;
     --muted: #98989f;
     --accent: #0a84ff;
+    /* Filled buttons use a deeper blue so white text reaches 4.5:1; the bright
+       --accent stays for borders and focus rings, --accent-text is the same
+       blue lifted enough to read as text on the dark cards. */
+    --accent-fill: #0a64d0;
+    --accent-text: #4da3ff;
+    --danger-fill: #d63a30;
+    --danger-text: #ff6961;
     --danger: #ff453a;
     --border: #38383a;
   }
@@ -44,8 +51,8 @@
   .header-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding-top: 2px; }
   .icon-btn {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -58,7 +65,7 @@
     flex-shrink: 0;
   }
   .icon-btn:active { opacity: 0.7; }
-  .icon-btn.primary { background: var(--accent); border-color: var(--accent); color: white; font-size: 22px; font-weight: 600; }
+  .icon-btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: white; font-size: 22px; font-weight: 600; }
   .fav-picker { position: relative; }
   .fav-count {
     position: absolute;
@@ -126,8 +133,8 @@
     background: var(--card-elevated);
     border: none;
     color: var(--muted);
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     font-size: 16px;
     line-height: 1;
@@ -193,7 +200,7 @@
   .link-btn {
     background: none;
     border: none;
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 16px;
     font-weight: 600;
     min-height: 44px;
@@ -235,9 +242,9 @@
   /* Resume gets twice the width and the accent fill. Delete is a quiet
      tinted button so a thumb aimed at Resume cannot land on a loud red
      target; the confirm dialog is the second guard. */
-  .card-actions .resume-btn, .bulk-actions .resume-btn { flex: 2; background: var(--accent); }
-  .card-actions .delete-btn, .bulk-actions .delete-btn { flex: 1; background: var(--card-elevated); color: var(--danger); }
-  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .card-actions .resume-btn, .bulk-actions .resume-btn { flex: 2; background: var(--accent-fill); }
+  .card-actions .delete-btn, .bulk-actions .delete-btn { flex: 1; background: var(--card-elevated); color: var(--danger-text); }
+  button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .select-dot {
     width: 28px;
     height: 28px;
@@ -251,7 +258,7 @@
     font-size: 16px;
     line-height: 1;
   }
-  .select-dot.on { background: var(--accent); border-color: var(--accent); }
+  .select-dot.on { background: var(--accent-fill); border-color: var(--accent); }
   .session-card.selected { border-color: var(--accent); background: #12263d; }
   body.selecting .session-card { -webkit-user-select: none; user-select: none; }
   /* Room for the fixed bulk bar so the last card is never hidden behind it. */
@@ -324,10 +331,11 @@
     font: inherit;
   }
   .kill-btn {
-    background: var(--danger);
+    background: var(--danger-fill);
     color: white;
     border: none;
     border-radius: 10px;
+    min-height: 44px;
     padding: 10px 14px;
     font-size: 15px;
     font-weight: 600;
@@ -341,6 +349,7 @@
     color: var(--text);
     border: none;
     border-radius: 10px;
+    min-height: 44px;
     padding: 10px 14px;
     font-size: 15px;
     font-weight: 600;
@@ -362,14 +371,15 @@
     color: #ffd54a;
     border: none;
     border-radius: 10px;
+    min-height: 44px;
     padding: 10px 14px;
     font-size: 15px;
     font-weight: 600;
   }
   .stop-btn:active { opacity: 0.7; }
-  .expand-row { gap: 8px; }
+  .expand-row { gap: 8px; flex-wrap: wrap; }
   .open-link {
-    background: var(--accent);
+    background: var(--accent-fill);
     color: #fff;
     border-radius: 10px;
     padding: 10px 14px;
@@ -513,7 +523,7 @@
   .spawn-btn {
     width: 100%;
     margin-top: 16px;
-    background: var(--accent);
+    background: var(--accent-fill);
     color: white;
     border: none;
     border-radius: 12px;
@@ -541,6 +551,9 @@
     z-index: 20;
   }
   .toast.show { opacity: 1; transform: translateY(0); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
 </style>
 </head>
 <body>
@@ -552,7 +565,7 @@
     </div>
     <div class="header-actions">
       <div id="fav-picker" class="fav-picker">
-        <button id="fav-btn" class="icon-btn" type="button" aria-label="Favorites">★<span id="fav-count" class="fav-count"></span></button>
+        <button id="fav-btn" class="icon-btn" type="button" aria-label="Favorites" aria-haspopup="true" aria-expanded="false">★<span id="fav-count" class="fav-count"></span></button>
         <div id="fav-dropdown" class="fav-dropdown"></div>
       </div>
       <button id="add-btn" class="icon-btn primary" type="button" aria-label="New session">+</button>
@@ -617,12 +630,12 @@
     <button id="bulk-delete" class="delete-btn" type="button">Delete</button>
   </div>
 </div>
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <div id="modal-backdrop" class="modal-backdrop">
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-header">
-      <h2>New session</h2>
+      <h2 id="modal-title">New session</h2>
       <button id="modal-close" class="modal-close" type="button" aria-label="Close">✕</button>
     </div>
 
@@ -965,6 +978,16 @@ function renderFavDropdown() {
     };
     row.addEventListener('mousedown', activateRow);
     row.addEventListener('touchstart', activateRow);
+    // Mouse and touch act on press (above), so keyboard gets its own path.
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    row.addEventListener('keydown', (e) => {
+      if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); closeFavDropdown(); openModal(entry); }
+    });
+    star.setAttribute('aria-label', 'Remove ' + entry.dir + ' from favorites');
+    star.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleFavorite(entry.path); }
+    });
 
     row.appendChild(name);
     row.appendChild(star);
@@ -975,10 +998,12 @@ function renderFavDropdown() {
 function openFavDropdown() {
   renderFavDropdown();
   favDropdownEl.classList.add('show');
+  favBtnEl.setAttribute('aria-expanded', 'true');
 }
 
 function closeFavDropdown() {
   favDropdownEl.classList.remove('show');
+  favBtnEl.setAttribute('aria-expanded', 'false');
 }
 
 function selectEntry(entry) {
@@ -991,6 +1016,7 @@ function selectEntry(entry) {
 // button) gives a blank form, openModal(entry) (a favorites-dropdown row)
 // pre-fills folder+name. Either way the previous open's leftovers never
 // leak into the next one.
+let modalOpener = null; // what had focus before the dialog, so closing gives it back
 function openModal(entry) {
   cwdInput.value = '';
   nameInput.value = '';
@@ -1001,13 +1027,16 @@ function openModal(entry) {
     cwdInput.value = entry.path;
     nameInput.value = basename(entry.dir);
   }
+  modalOpener = document.activeElement;
   modalBackdropEl.classList.add('show');
-  if (!entry) cwdInput.focus();
+  if (!entry) cwdInput.focus(); else modalCloseEl.focus();
 }
 
 function closeModal() {
   modalBackdropEl.classList.remove('show');
   closeDropdown();
+  if (modalOpener && modalOpener.isConnected) modalOpener.focus();
+  modalOpener = null;
 }
 
 function computeResults(query) {
@@ -1199,6 +1228,7 @@ function buildCard(s) {
 
   const toggle = el('button', 'session-toggle');
   toggle.type = 'button';
+  if (!s.disconnected) toggle.setAttribute('aria-expanded', expandedIds.has(s.id) ? 'true' : 'false');
   const info = el('div', 'session-info');
   info.appendChild(el('div', 'session-name', displayName));
   info.appendChild(el('div', 'session-cwd', s.repo || s.cwd || ''));
@@ -1231,11 +1261,6 @@ function buildCard(s) {
   row.appendChild(toggle);
 
   if (!s.disconnected) {
-    const killBtn = el('button', 'kill-btn', 'Kill');
-    killBtn.addEventListener('click', (e) => {
-      e.stopPropagation(); // otherwise the tap also toggles the card open
-      onKill(killBtn, s.id, displayName);
-    });
     const parkBtn = el('button', 'park-btn', 'Park');
     parkBtn.type = 'button';
     parkBtn.addEventListener('click', (e) => {
@@ -1244,7 +1269,6 @@ function buildCard(s) {
     });
     const actionsBox = el('div', 'row-actions');
     actionsBox.appendChild(parkBtn);
-    actionsBox.appendChild(killBtn);
     row.appendChild(actionsBox);
   }
   card.appendChild(row);
@@ -1296,6 +1320,15 @@ function buildCard(s) {
         expandRow.appendChild(connectBtn);
       }
       expandRow.appendChild(stopBtn);
+      // Kill is destructive, so it lives behind the tap-to-expand rather than
+      // beside Park where a thumb scrolling the list can land on it.
+      const killBtn = el('button', 'kill-btn', 'Kill');
+      killBtn.type = 'button';
+      killBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onKill(killBtn, s.id, displayName);
+      });
+      expandRow.appendChild(killBtn);
       card.appendChild(expandRow);
     }
     card.appendChild(renderOutputPanel(s));
@@ -1828,6 +1861,17 @@ favBtnEl.addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => {
   if (favDropdownEl.classList.contains('show') && !favPickerEl.contains(e.target)) closeFavDropdown();
+});
+// Keep Tab inside the open dialog: the page behind it is not reachable.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || !modalBackdropEl.classList.contains('show')) return;
+  const items = [...modalBackdropEl.querySelectorAll('button, input, select, textarea, summary, a[href], [tabindex]:not([tabindex="-1"])')]
+    .filter((n) => !n.disabled && n.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (!modalBackdropEl.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
