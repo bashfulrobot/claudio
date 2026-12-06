@@ -181,6 +181,7 @@
   .badge.blocked, .badge.waiting { background: #4a0e12; color: #ff6b6b; }
   .badge.worktree { background: var(--card-elevated); color: var(--muted); }
   .badge.host { background: #0e2f4a; color: #6bb8ff; }
+  .badge.parked { background: #2e1f4a; color: #b794f6; }
   .badge.stopped { background: var(--card-elevated); color: var(--muted); }
   .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .section-head h2 { margin: 0 0 0 4px; }
@@ -1366,6 +1367,7 @@ function renderParked(items) {
     info.appendChild(el('div', 'session-name', p.slug));
     info.appendChild(el('div', 'session-cwd', [p.repo, p.branch].filter(Boolean).join(' ⑂ ')));
     const meta = el('div', 'session-meta');
+    meta.appendChild(el('span', 'badge parked', 'parked'));
     if (hosts.length > 1 && p.host) meta.appendChild(el('span', 'badge host', p.host));
     if (p.folderGone) meta.appendChild(el('span', 'badge blocked', 'folder gone'));
     if (p.created) meta.appendChild(timeSpan(parkedWhen(p)));

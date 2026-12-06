@@ -26,7 +26,7 @@ subscription, the same as if you'd typed `claude` in a terminal.
   `claude attach <id>`. Unlike Delete, this leaves the worktree in place.
 - **Park** — stop a session and save its conversation and git state to
   disk, so it leaves `claude agents` and the Remote Control app until you
-  resume it. Parked work shows in its own list with Resume and Delete buttons. The Disconnected and Parked lists show 10 at a time ("Show more" adds 10), sort newest first with a relative start or park time, and take a fuzzy filter above the list once they pass 10 entries.
+  resume it. Parked work shows in its own list, each card tagged with a purple "parked" badge, with Resume and Delete buttons. The Disconnected and Parked lists show 10 at a time ("Show more" adds 10), sort newest first with a relative start or park time, and take a fuzzy filter above the list once they pass 10 entries.
   Parking uses the same files as the `rc-mgmt` skill in claude-skills
   (`~/.claude/handoffs`), so work parked by either tool is listed and resumed
   by both. Uncommitted files stay in the folder.
