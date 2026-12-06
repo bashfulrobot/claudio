@@ -87,6 +87,43 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/hosts", s.handleHosts)
 	s.mux.HandleFunc("/api/parked", s.handleParked)
 	s.mux.HandleFunc("/api/parked/", s.handleParkedBySlug)
+	s.mux.HandleFunc("/api/history", s.handleHistory)
+	s.mux.HandleFunc("/api/history/", s.handleHistoryByID)
+}
+
+// GET /api/history -> past conversations on this host and every reachable
+// peer that no other list shows
+func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	items, err := s.listAllHistory(r.URL.Query().Get("local") != "1")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+// POST /api/history/{uuid}/resume -> fork a past conversation into a new
+// background session (see resumeHistory)
+func (s *Server) handleHistoryByID(w http.ResponseWriter, r *http.Request) {
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/history/"), "/")
+	parts := strings.Split(rest, "/")
+	if len(parts) != 2 || parts[1] != "resume" {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if err := resumeHistory(s.claudeBin, s.gitBin, s.roots, parts[0]); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "resumed"})
 }
 
 // GET /api/parked -> parked work on this host and every reachable peer

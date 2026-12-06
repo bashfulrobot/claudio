@@ -551,6 +551,16 @@
       <button id="parked-more" class="link-btn more-btn" type="button" hidden></button>
     </div>
   </section>
+  <section id="history-section" data-sec="history" hidden>
+    <div class="section-head">
+      <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="history-body"><span class="chev" aria-hidden="true">▾</span>History <span id="history-count"></span></button></h2>
+    </div>
+    <div id="history-body" class="sec-body">
+      <input id="history-filter" class="list-filter" type="text" placeholder="Filter by title, folder or host" aria-label="Filter past conversations" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
+      <div id="history" class="card-list"></div>
+      <button id="history-more" class="link-btn more-btn" type="button" hidden></button>
+    </div>
+  </section>
 </main>
 <div id="bulk-bar" class="bulk-bar" role="toolbar" aria-label="Bulk actions">
   <div class="bulk-top">
@@ -645,6 +655,11 @@ const discFilterEl = document.getElementById('disc-filter');
 const discMoreEl = document.getElementById('disc-more');
 const parkedFilterEl = document.getElementById('parked-filter');
 const parkedMoreEl = document.getElementById('parked-more');
+const historyEl = document.getElementById('history');
+const historySectionEl = document.getElementById('history-section');
+const historyCountEl = document.getElementById('history-count');
+const historyFilterEl = document.getElementById('history-filter');
+const historyMoreEl = document.getElementById('history-more');
 const bulkBarEl = document.getElementById('bulk-bar');
 const bulkCountEl = document.getElementById('bulk-count');
 const bulkAllEl = document.getElementById('bulk-all');
@@ -825,6 +840,8 @@ const PAGE_SIZE = 10;
 let discLimit = PAGE_SIZE;
 let parkedLimit = PAGE_SIZE;
 let lastParked = [];
+let historyLimit = PAGE_SIZE;
+let lastHistory = [];
 
 function filterSort(items, query, text, when) {
   const q = query.trim();
@@ -1346,6 +1363,73 @@ async function refreshParked() {
   }
 }
 
+// Past conversations no other list shows: interactive sessions that were
+// closed, background ones that were removed. Resume forks one into a new
+// background session in its folder. Transcripts change slowly, so this polls
+// far less often than the session list.
+async function refreshHistory() {
+  try {
+    const res = await fetch(`${API_BASE}/api/history`);
+    if (!res.ok) return;
+    renderHistory((await res.json()) || []);
+  } catch (e) {
+    // a failed poll keeps the last list on screen
+  }
+}
+
+function historyWhen(h) { return h.updated ? Date.parse(h.updated) || 0 : 0; }
+
+function renderHistory(items) {
+  lastHistory = items;
+  historyEl.textContent = '';
+  historySectionEl.hidden = !items.length;
+  const matches = filterSort(items, historyFilterEl.value,
+    (h) => [h.title, h.repo, h.worktree, h.cwd, h.host].filter(Boolean).join(' '), historyWhen);
+  historyCountEl.textContent = !items.length ? ''
+    : matches.length === items.length ? '(' + items.length + ')'
+    : '(' + matches.length + ' of ' + items.length + ')';
+  historyFilterEl.hidden = items.length <= PAGE_SIZE && !historyFilterEl.value;
+  const page = matches.slice(0, historyLimit);
+  if (!page.length && items.length) historyEl.appendChild(el('div', 'empty', 'No matches'));
+  setMore(historyMoreEl, page.length, matches.length);
+  for (const h of page) {
+    const card = el('div', 'session-card history-card');
+    const info = el('div', 'session-info');
+    info.appendChild(el('div', 'session-name', h.title));
+    info.appendChild(el('div', 'session-cwd', [h.repo, h.worktree].filter(Boolean).join(' ⑂ ')));
+    const meta = el('div', 'session-meta');
+    if (hosts.length > 1 && h.host) meta.appendChild(el('span', 'badge host', h.host));
+    if (h.folderGone) meta.appendChild(el('span', 'badge blocked', 'folder gone'));
+    if (h.updated) meta.appendChild(timeSpan(historyWhen(h)));
+    info.appendChild(meta);
+    card.appendChild(info);
+
+    const actions = el('div', 'card-actions');
+    const resumeBtn = el('button', 'resume-btn', h.folderGone ? 'Folder gone' : 'Resume');
+    resumeBtn.type = 'button';
+    resumeBtn.disabled = !!h.folderGone;
+    resumeBtn.addEventListener('click', () => onResumeHistory(resumeBtn, h));
+    actions.appendChild(resumeBtn);
+    card.appendChild(actions);
+    historyEl.appendChild(card);
+  }
+}
+
+async function onResumeHistory(btn, h) {
+  btn.disabled = true;
+  try {
+    const res = await fetch(`${API_BASE}/api/history/${encodeURIComponent(h.uuid)}/resume${hostQ(h.host)}`, { method: 'POST' });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || 'failed to resume');
+    toast(`Resumed ${h.title}`);
+    expandedIds.clear();
+    setTimeout(() => { refreshSessions(); refreshHistory(); }, 1500);
+  } catch (err) {
+    toast(err.message);
+    btn.disabled = false;
+  }
+}
+
 function parkedWhen(p) { return p.created ? Date.parse(p.created) || 0 : 0; }
 
 function renderParked(items) {
@@ -1539,6 +1623,8 @@ discFilterEl.addEventListener('input', () => { discLimit = PAGE_SIZE; renderSess
 discMoreEl.addEventListener('click', () => { discLimit += PAGE_SIZE; renderSessions(lastSessions); });
 parkedFilterEl.addEventListener('input', () => { parkedLimit = PAGE_SIZE; renderParked(lastParked); });
 parkedMoreEl.addEventListener('click', () => { parkedLimit += PAGE_SIZE; renderParked(lastParked); });
+historyFilterEl.addEventListener('input', () => { historyLimit = PAGE_SIZE; renderHistory(lastHistory); });
+historyMoreEl.addEventListener('click', () => { historyLimit += PAGE_SIZE; renderHistory(lastHistory); });
 bulkAllEl.addEventListener('click', () => {
   const disconnected = discMatches(); // "All" means every match, across pages
   if (selectedIds.size === disconnected.length) selectedIds.clear();
@@ -1724,9 +1810,10 @@ function setupCollapse() {
 setupCollapse();
 
 favorites = loadFavorites();
-loadHosts().then(() => { loadFolders(); refreshSessions(); refreshParked(); });
+loadHosts().then(() => { loadFolders(); refreshSessions(); refreshParked(); refreshHistory(); });
 setInterval(refreshSessions, 4000);
 setInterval(refreshParked, 4000);
+setInterval(refreshHistory, 30000);
 setInterval(loadHosts, 30000);
 </script>
 </body>

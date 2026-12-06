@@ -188,6 +188,43 @@ func (s *Server) listAllParked(includePeers bool) []Parked {
 	return out
 }
 
+// listAllHistory returns this host's past conversations plus every reachable
+// peer's, each tagged with its host. A dead peer is skipped like in
+// listAllSessions.
+func (s *Server) listAllHistory(includePeers bool) ([]HistoryItem, error) {
+	sessions, err := listSessions(s.claudeBin)
+	if err != nil {
+		return nil, err
+	}
+	out := listHistory(sessions)
+	for i := range out {
+		out[i].Host = s.hostName
+	}
+	if !includePeers || len(s.peers) == 0 {
+		return out, nil
+	}
+	results := make([][]HistoryItem, len(s.peers))
+	var wg sync.WaitGroup
+	for i, p := range s.peers {
+		wg.Go(func() {
+			var got []HistoryItem
+			if err := getPeerJSON(p, "/api/history?local=1", &got); err != nil {
+				log.Printf("peer %s: %v", p.Name, err)
+				return
+			}
+			for j := range got {
+				got[j].Host = p.Name
+			}
+			results[i] = got
+		})
+	}
+	wg.Wait()
+	for _, r := range results {
+		out = append(out, r...)
+	}
+	return out, nil
+}
+
 // hostsStatus pings every peer concurrently. The local host is always online.
 func (s *Server) hostsStatus() []HostInfo {
 	out := make([]HostInfo, 1+len(s.peers))
