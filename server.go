@@ -182,6 +182,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "cwd is required")
 			return
 		}
+		body.Cwd = expandHome(strings.TrimSpace(body.Cwd))
 		// Spawning trusts the folder, so only folders under a configured root
 		// are allowed, never an arbitrary path from the request.
 		if !underRoots(body.Cwd, s.roots) {

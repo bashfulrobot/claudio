@@ -140,6 +140,20 @@ func setTrusted(path, key string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// expandHome turns a leading "~" or "~/" into the home directory. A shell does
+// this for an interactive flag, but a plist, a unit file or a request body
+// passes the "~" through untouched.
+func expandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return p
+	}
+	return filepath.Join(home, p[1:])
+}
+
 // underRoots reports whether dir resolves to a path inside one of roots, so a
 // request cannot make claudio trust an arbitrary folder.
 func underRoots(dir string, roots []string) bool {

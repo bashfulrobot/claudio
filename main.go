@@ -27,7 +27,7 @@ func main() {
 	for r := range strings.SplitSeq(*rootsFlag, ",") {
 		r = strings.TrimSpace(r)
 		if r != "" {
-			roots = append(roots, r)
+			roots = append(roots, expandHome(r))
 		}
 	}
 
