@@ -181,6 +181,11 @@
   .badge.blocked, .badge.waiting { background: #4a0e12; color: #ff6b6b; }
   .badge.worktree { background: var(--card-elevated); color: var(--muted); }
   .badge.host { background: #0e2f4a; color: #6bb8ff; }
+  /* A session blocked on you is the one card that cannot wait, so it gets the
+     red border and tint and its reason in full, not a small pill. */
+  .session-card.needs-you { border-color: var(--danger); background: #231113; }
+  .needs-banner { margin-top: 6px; font-size: 14px; font-weight: 600; color: #ff8a82; }
+  #running-count.attn { color: #ff8a82; font-weight: 700; }
   .badge.parked { background: #2e1f4a; color: #b794f6; }
   .badge.stopped { background: var(--card-elevated); color: var(--muted); }
   .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
@@ -1138,7 +1143,14 @@ function renderSessions(sessions) {
   for (const id of [...selectedIds]) if (!liveIds.has(id)) selectedIds.delete(id);
   if (!disconnected.length) selectMode = false;
 
-  runningCountEl.textContent = running.length ? '(' + running.length + ')' : '';
+  // Blocked sessions first; the sort is stable, so the rest keep their order.
+  running.sort((a, b) => isBlocked(b) - isBlocked(a));
+  const blocked = running.filter(isBlocked).length;
+  runningCountEl.textContent = !running.length ? ''
+    : blocked ? '(' + running.length + ' · ' + blocked + ' need you)'
+    : '(' + running.length + ')';
+  runningCountEl.classList.toggle('attn', blocked > 0);
+  document.title = (blocked ? '(' + blocked + ') ' : '') + 'Claudio';
   sessionsEl.textContent = '';
   if (!running.length) {
     sessionsEl.appendChild(el('div', 'empty', 'No sessions running'));
@@ -1170,12 +1182,18 @@ function renderBulkBar(disconnected) {
   bulkAllEl.textContent = selectedIds.size === disconnected.length ? 'None' : 'All';
 }
 
+// True when the session is stopped waiting on the user (a permission prompt
+// or a question), per claude's own status classifier.
+function isBlocked(s) {
+  return !s.disconnected && !!(s.waitingFor || s.state === 'blocked' || s.status === 'waiting');
+}
+
 function buildCard(s) {
   const state = (s.state || s.status || '').toLowerCase();
   const displayName = s.name || s.id || 'unnamed';
   const selected = selectMode && s.disconnected && selectedIds.has(s.id);
 
-  const card = el('div', 'session-card' + (selected ? ' selected' : ''));
+  const card = el('div', 'session-card' + (selected ? ' selected' : '') + (isBlocked(s) ? ' needs-you' : ''));
   if (selectMode && s.disconnected) card.setAttribute('aria-selected', selected ? 'true' : 'false');
   const row = el('div', 'session-row');
 
@@ -1187,12 +1205,12 @@ function buildCard(s) {
 
   const meta = el('div', 'session-meta');
   meta.appendChild(el('span', 'badge ' + state, s.disconnected ? (s.state || 'stopped') : (s.status || s.state || 'unknown')));
-  if (s.waitingFor) meta.appendChild(el('span', 'badge blocked', s.waitingFor));
   if (hosts.length > 1 && s.host) meta.appendChild(el('span', 'badge host', s.host));
   if (s.worktree) meta.appendChild(el('span', 'badge worktree', '⑂ ' + s.worktree));
   meta.appendChild(el('span', null, s.id || ''));
   if (s.disconnected && s.startedAt) meta.appendChild(timeSpan(s.startedAt));
   info.appendChild(meta);
+  if (isBlocked(s)) info.appendChild(el('div', 'needs-banner', '⚠ Needs your input' + (s.waitingFor ? ' — ' + s.waitingFor : '')));
   toggle.appendChild(info);
 
   if (selectMode && s.disconnected) {
