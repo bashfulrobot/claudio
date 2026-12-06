@@ -90,7 +90,7 @@ echo "$*" >> ` + log + `
 
 func TestConnectRestartsSessionWithRemoteControl(t *testing.T) {
 	bin, log, _, _ := connectEnv(t, true, "my work", connUUID)
-	if err := connectSession(bin, "git", "run1"); err != nil {
+	if err := connectSession(bin, "git", []string{"/nonexistent-root"}, "run1"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(log)
@@ -121,7 +121,7 @@ func TestConnectRefusalsCallNothing(t *testing.T) {
 			if c.bridge {
 				writeSessionFile(t, filepath.Join(home, ".claude"), "42.json", `{"sessionId":"`+c.sid+`","bridgeSessionId":"session_abc"}`)
 			}
-			if err := connectSession(bin, "git", "run1"); err == nil {
+			if err := connectSession(bin, "git", []string{"/nonexistent-root"}, "run1"); err == nil {
 				t.Fatal("connect succeeded, want refusal")
 			}
 			if raw, _ := os.ReadFile(log); len(raw) != 0 {
@@ -133,7 +133,7 @@ func TestConnectRefusalsCallNothing(t *testing.T) {
 
 func TestConnectRenamesSessionWhoseNameLooksLikeAFlag(t *testing.T) {
 	bin, log, _, _ := connectEnv(t, true, "--model", connUUID)
-	if err := connectSession(bin, "git", "run1"); err != nil {
+	if err := connectSession(bin, "git", []string{"/nonexistent-root"}, "run1"); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(log)

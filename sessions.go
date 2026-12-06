@@ -463,7 +463,7 @@ var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]
 // new session gets a new id and a Remote Control link, and the stopped
 // original stays listed as disconnected. A turn in progress is cut off.
 // If the relaunch fails, the original is respawned so the session is not lost.
-func connectSession(claudeBin, gitBin string, id string) error {
+func connectSession(claudeBin, gitBin string, roots []string, id string) error {
 	s, err := findSession(claudeBin, id)
 	if err != nil {
 		return err
@@ -481,10 +481,15 @@ func connectSession(claudeBin, gitBin string, id string) error {
 	if fi, err := os.Stat(s.Cwd); err != nil || !fi.IsDir() {
 		return fmt.Errorf("folder is gone: %s", s.Cwd)
 	}
-	// No root confinement: the folder comes from claude's own session list and
-	// the session is already running there, so any live session can connect.
-	if err := ensureTrusted(gitBin, s.Cwd); err != nil {
-		return fmt.Errorf("could not trust folder: %w", err)
+	// Any live session can connect, wherever it runs: the folder comes from
+	// claude's own session list and is already running. Writing trust into
+	// ~/.claude.json stays confined to the configured roots, so a folder outside
+	// them is relaunched on the trust it already has. If it has none, the launch
+	// fails and the original is respawned.
+	if underRoots(s.Cwd, roots) {
+		if err := ensureTrusted(gitBin, s.Cwd); err != nil {
+			return fmt.Errorf("could not trust folder: %w", err)
+		}
 	}
 	name := s.Name
 	if name == "" || strings.HasPrefix(name, "-") {
