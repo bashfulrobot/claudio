@@ -252,6 +252,41 @@
   /* Room for the fixed bulk bar so the last card is never hidden behind it. */
   body.selecting main { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
   body.selecting .toast { bottom: calc(env(safe-area-inset-bottom) + 140px); }
+  /* Wider screens. The phone layout above is untouched below 900px. From
+     900px Running stays in view on the left, scrolling by itself, while the
+     rest-of-fleet lists (Disconnected, Parked, History) sit beside it. From
+     1600px those three flow into two columns, so an ultrawide shows Running
+     plus all three lists without scrolling one to watch another. */
+  @media (min-width: 900px) {
+    header { max-width: 1400px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
+    main {
+      max-width: 1400px;
+      padding: 8px 24px 40px;
+      display: grid;
+      grid-template-columns: minmax(340px, 4fr) minmax(0, 5fr);
+      gap: 0 32px;
+      align-items: start;
+    }
+    section { margin-top: 8px; }
+    .col-main {
+      position: sticky;
+      top: 92px;
+      max-height: calc(100vh - 108px);
+      max-height: calc(100dvh - 108px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding-bottom: 16px;
+    }
+    .col-rest > section + section { margin-top: 24px; }
+    .modal { max-width: 560px; }
+  }
+  @media (min-width: 1600px) {
+    header { max-width: 2200px; }
+    main { max-width: 2200px; grid-template-columns: minmax(380px, 1fr) minmax(0, 2fr); }
+    .col-rest { column-count: 2; column-gap: 32px; }
+    .col-rest > section { break-inside: avoid; }
+    .col-rest > section + section { margin-top: 8px; padding-top: 16px; }
+  }
   .bulk-bar {
     position: fixed;
     left: 0;
@@ -520,6 +555,7 @@
   </div>
 </header>
 <main>
+  <div class="col-main">
   <section id="running-section" data-sec="running">
     <div class="section-head">
       <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="running-body"><span class="chev" aria-hidden="true">▾</span>Running <span id="running-count"></span></button></h2>
@@ -530,6 +566,8 @@
       </div>
     </div>
   </section>
+  </div>
+  <div class="col-rest">
   <section id="disconnected-section" data-sec="disconnected" hidden>
     <div class="section-head">
       <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="disconnected-body"><span class="chev" aria-hidden="true">▾</span>Disconnected <span id="disc-count"></span></button></h2>
@@ -561,6 +599,7 @@
       <button id="history-more" class="link-btn more-btn" type="button" hidden></button>
     </div>
   </section>
+  </div>
 </main>
 <div id="bulk-bar" class="bulk-bar" role="toolbar" aria-label="Bulk actions">
   <div class="bulk-top">
