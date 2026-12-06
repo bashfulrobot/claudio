@@ -89,8 +89,8 @@ echo "$*" >> ` + log + `
 }
 
 func TestConnectRestartsSessionWithRemoteControl(t *testing.T) {
-	bin, log, repo, _ := connectEnv(t, true, "my work", connUUID)
-	if err := connectSession(bin, "git", []string{filepath.Dir(repo)}, "run1"); err != nil {
+	bin, log, _, _ := connectEnv(t, true, "my work", connUUID)
+	if err := connectSession(bin, "git", []string{"/nonexistent-root"}, "run1"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(log)
@@ -109,21 +109,19 @@ func TestConnectRefusalsCallNothing(t *testing.T) {
 		name    string
 		running bool
 		sid     string
-		roots   func(repo string) []string
 		bridge  bool
 	}{
-		{"not running", false, connUUID, func(r string) []string { return []string{filepath.Dir(r)} }, false},
-		{"already has a bridge", true, connUUID, func(r string) []string { return []string{filepath.Dir(r)} }, true},
-		{"session id is a flag", true, "--dangerously-skip-permissions", func(r string) []string { return []string{filepath.Dir(r)} }, false},
-		{"folder outside roots", true, connUUID, func(r string) []string { return []string{"/nonexistent-root"} }, false},
+		{"not running", false, connUUID, false},
+		{"already has a bridge", true, connUUID, true},
+		{"session id is a flag", true, "--dangerously-skip-permissions", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			bin, log, repo, home := connectEnv(t, c.running, "my work", c.sid)
+			bin, log, _, home := connectEnv(t, c.running, "my work", c.sid)
 			if c.bridge {
 				writeSessionFile(t, filepath.Join(home, ".claude"), "42.json", `{"sessionId":"`+c.sid+`","bridgeSessionId":"session_abc"}`)
 			}
-			if err := connectSession(bin, "git", c.roots(repo), "run1"); err == nil {
+			if err := connectSession(bin, "git", []string{"/nonexistent-root"}, "run1"); err == nil {
 				t.Fatal("connect succeeded, want refusal")
 			}
 			if raw, _ := os.ReadFile(log); len(raw) != 0 {
@@ -134,8 +132,8 @@ func TestConnectRefusalsCallNothing(t *testing.T) {
 }
 
 func TestConnectRenamesSessionWhoseNameLooksLikeAFlag(t *testing.T) {
-	bin, log, repo, _ := connectEnv(t, true, "--model", connUUID)
-	if err := connectSession(bin, "git", []string{filepath.Dir(repo)}, "run1"); err != nil {
+	bin, log, _, _ := connectEnv(t, true, "--model", connUUID)
+	if err := connectSession(bin, "git", []string{"/nonexistent-root"}, "run1"); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(log)

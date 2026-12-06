@@ -481,13 +481,15 @@ func connectSession(claudeBin, gitBin string, roots []string, id string) error {
 	if fi, err := os.Stat(s.Cwd); err != nil || !fi.IsDir() {
 		return fmt.Errorf("folder is gone: %s", s.Cwd)
 	}
-	// Same confinement as spawn and park resume: trust and launch only inside
-	// the configured roots.
-	if !underRoots(s.Cwd, roots) {
-		return fmt.Errorf("folder is not under a configured root: %s", s.Cwd)
-	}
-	if err := ensureTrusted(gitBin, s.Cwd); err != nil {
-		return fmt.Errorf("could not trust folder: %w", err)
+	// Any live session can connect, wherever it runs: the folder comes from
+	// claude's own session list and is already running. Writing trust into
+	// ~/.claude.json stays confined to the configured roots, so a folder outside
+	// them is relaunched on the trust it already has. If it has none, the launch
+	// fails and the original is respawned.
+	if underRoots(s.Cwd, roots) {
+		if err := ensureTrusted(gitBin, s.Cwd); err != nil {
+			return fmt.Errorf("could not trust folder: %w", err)
+		}
 	}
 	name := s.Name
 	if name == "" || strings.HasPrefix(name, "-") {
