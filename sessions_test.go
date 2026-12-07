@@ -81,7 +81,7 @@ func TestResumeSession(t *testing.T) {
 
 func TestBulkRemoveReportsPerIDAndDedupes(t *testing.T) {
 	bin, logPath := stubClaude(t)
-	res, err := bulkAction(bin, "remove", []string{"stp1", "bad1", "stp1", "ghost"})
+	res, err := bulkAction(bin, "git", "remove", []string{"stp1", "bad1", "stp1", "ghost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,17 +108,17 @@ func TestBulkRemoveReportsPerIDAndDedupes(t *testing.T) {
 
 func TestBulkActionValidation(t *testing.T) {
 	bin, _ := stubClaude(t)
-	if _, err := bulkAction(bin, "stop", []string{"stp1"}); err == nil {
+	if _, err := bulkAction(bin, "git", "stop", []string{"stp1"}); err == nil {
 		t.Error("unknown action accepted")
 	}
-	if _, err := bulkAction(bin, "remove", nil); err == nil {
+	if _, err := bulkAction(bin, "git", "remove", nil); err == nil {
 		t.Error("empty ids accepted")
 	}
 	many := make([]string, maxBulkIDs+1)
 	for i := range many {
 		many[i] = "x"
 	}
-	if _, err := bulkAction(bin, "remove", many); err == nil {
+	if _, err := bulkAction(bin, "git", "remove", many); err == nil {
 		t.Error("over-limit ids accepted")
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -111,6 +112,16 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleHistoryByID(w http.ResponseWriter, r *http.Request) {
 	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/history/"), "/")
 	parts := strings.Split(rest, "/")
+	// POST /api/history/bulk -> resume many past conversations
+	if len(parts) == 1 && parts[0] == "bulk" && r.Method == http.MethodPost {
+		s.handleBulkIDs(w, r, func(action string, ids []string) ([]BulkResult, error) {
+			if action != "resume" {
+				return nil, fmt.Errorf("unknown bulk action %q", action)
+			}
+			return runBulk(ids, func(uuid string) error { return resumeHistory(s.claudeBin, s.gitBin, s.roots, uuid) })
+		})
+		return
+	}
 	if len(parts) != 2 || parts[1] != "resume" {
 		writeError(w, http.StatusNotFound, "not found")
 		return
@@ -139,6 +150,20 @@ func (s *Server) handleParked(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleParkedBySlug(w http.ResponseWriter, r *http.Request) {
 	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/parked/"), "/")
 	parts := strings.Split(rest, "/")
+	// POST /api/parked/bulk -> resume or delete many (a DELETE or any other
+	// method on this path still means a parked item named "bulk")
+	if len(parts) == 1 && parts[0] == "bulk" && r.Method == http.MethodPost {
+		s.handleBulkIDs(w, r, func(action string, ids []string) ([]BulkResult, error) {
+			switch action {
+			case "resume":
+				return runBulk(ids, func(slug string) error { return resumeParked(s.claudeBin, s.gitBin, s.roots, slug) })
+			case "remove":
+				return runBulk(ids, deleteParked)
+			}
+			return nil, fmt.Errorf("unknown bulk action %q", action)
+		})
+		return
+	}
 	// DELETE /api/parked/{slug} -> drop the handoff and its snapshot
 	if len(parts) == 1 && r.Method == http.MethodDelete {
 		if err := deleteParked(parts[0]); err != nil {
@@ -364,9 +389,18 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// POST /api/sessions/bulk  {"action": "remove"|"resume", "ids": ["5aad2c1c", ...]}
+// POST /api/sessions/bulk  {"action": "remove"|"resume"|"park", "ids": ["5aad2c1c", ...]}
 // -> {"results": [{"id", "ok", "error"?}, ...]}, one entry per distinct id.
 func (s *Server) handleBulk(w http.ResponseWriter, r *http.Request) {
+	s.handleBulkIDs(w, r, func(action string, ids []string) ([]BulkResult, error) {
+		return bulkAction(s.claudeBin, s.gitBin, action, ids)
+	})
+}
+
+// handleBulkIDs decodes {"action": ..., "ids": [...]} and answers with the
+// per-id results of run. The body is bounded before decoding: the maxBulkIDs
+// cap in runBulk only applies after the whole ids array is already in memory.
+func (s *Server) handleBulkIDs(w http.ResponseWriter, r *http.Request, run func(action string, ids []string) ([]BulkResult, error)) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -375,14 +409,12 @@ func (s *Server) handleBulk(w http.ResponseWriter, r *http.Request) {
 		Action string   `json:"action"`
 		IDs    []string `json:"ids"`
 	}
-	// Bound the body before decoding: the maxBulkIDs cap in bulkAction only
-	// applies after the whole ids array is already in memory.
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	results, err := bulkAction(s.claudeBin, body.Action, body.IDs)
+	results, err := run(body.Action, body.IDs)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

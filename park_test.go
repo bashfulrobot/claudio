@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -280,5 +281,37 @@ func TestDeleteParkedRemovesHandoffAndSnapshotOnly(t *testing.T) {
 	}
 	if err := deleteParked("../x"); err == nil {
 		t.Error("path trick accepted")
+	}
+}
+
+func TestBulkParkedDeleteOverHTTP(t *testing.T) {
+	e := newParkEnv(t, true)
+	if _, err := parkSession(e.bin, "git", "run1"); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(e.bin, "git", []string{filepath.Join(e.home, "git")}, "here", nil)
+	body := `{"action":"remove","ids":["my-work","ghost"]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/parked/bulk", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	var out struct{ Results []BulkResult }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Results) != 2 || !out.Results[0].OK || out.Results[1].OK {
+		t.Fatalf("results = %+v", out.Results)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, "proj", "my-work.md")); err == nil {
+		t.Error("handoff still exists")
+	}
+	// An unknown action is refused, not silently ignored.
+	req = httptest.NewRequest(http.MethodPost, "/api/parked/bulk", strings.NewReader(`{"action":"park","ids":["x"]}`))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown action: status %d", rec.Code)
 	}
 }
