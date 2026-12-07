@@ -299,6 +299,52 @@
     .col-rest > section { break-inside: avoid; }
     .col-rest > section + section { margin-top: 8px; padding-top: 16px; }
   }
+  /* Phone and narrow windows: one list at a time behind a bottom tab bar in
+     thumb reach. Running is what needs attention, Stopped is everything that
+     can be resumed (Disconnected and Parked), History is the long tail. From
+     900px the multi-column layout above shows them all and the bar is gone. */
+  .tabbar, .tab-empty { display: none; }
+  @media (max-width: 899px) {
+    body { padding-bottom: calc(env(safe-area-inset-bottom) + 76px); }
+    body[data-tab="running"] section[data-pane]:not([data-pane="running"]),
+    body[data-tab="stopped"] section[data-pane]:not([data-pane="stopped"]),
+    body[data-tab="history"] section[data-pane]:not([data-pane="history"]) { display: none; }
+    .tab-empty.show { display: block; }
+    .tabbar {
+      display: flex;
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 7;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    body.selecting .tabbar { display: none; }
+    .tab {
+      flex: 1;
+      min-height: 56px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      background: none;
+      border: none;
+      color: var(--muted);
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      touch-action: manipulation;
+    }
+    .tab[aria-selected="true"] { color: var(--text); }
+    .tab[aria-selected="true"] .tab-label { border-bottom: 2px solid var(--accent); }
+    .tab-label { padding-bottom: 1px; }
+    .tab-count { min-height: 16px; font-size: 12px; font-weight: 600; color: var(--muted); }
+    .tab-count.attn { color: #ff8a82; font-weight: 700; }
+    .toast { bottom: calc(env(safe-area-inset-bottom) + 72px); }
+  }
   .bulk-bar {
     position: fixed;
     left: 0;
@@ -574,7 +620,7 @@
 </header>
 <main>
   <div class="col-main">
-  <section id="running-section" data-sec="running">
+  <section id="running-section" data-sec="running" data-pane="running">
     <div class="section-head">
       <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="running-body"><span class="chev" aria-hidden="true">▾</span>Running <span id="running-count"></span></button></h2>
     </div>
@@ -586,7 +632,7 @@
   </section>
   </div>
   <div class="col-rest">
-  <section id="disconnected-section" data-sec="disconnected" hidden>
+  <section id="disconnected-section" data-sec="disconnected" data-pane="stopped" hidden>
     <div class="section-head">
       <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="disconnected-body"><span class="chev" aria-hidden="true">▾</span>Disconnected <span id="disc-count"></span></button></h2>
       <button id="select-btn" class="link-btn" type="button">Select</button>
@@ -597,7 +643,7 @@
       <button id="disc-more" class="link-btn more-btn" type="button" hidden></button>
     </div>
   </section>
-  <section id="parked-section" data-sec="parked" hidden>
+  <section id="parked-section" data-sec="parked" data-pane="stopped" hidden>
     <div class="section-head">
       <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="parked-body"><span class="chev" aria-hidden="true">▾</span>Parked <span id="parked-count"></span></button></h2>
     </div>
@@ -607,7 +653,7 @@
       <button id="parked-more" class="link-btn more-btn" type="button" hidden></button>
     </div>
   </section>
-  <section id="history-section" data-sec="history" hidden>
+  <section id="history-section" data-sec="history" data-pane="history" hidden>
     <div class="section-head">
       <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="history-body"><span class="chev" aria-hidden="true">▾</span>History <span id="history-count"></span></button></h2>
     </div>
@@ -617,8 +663,14 @@
       <button id="history-more" class="link-btn more-btn" type="button" hidden></button>
     </div>
   </section>
+  <div id="tab-empty" class="empty tab-empty"></div>
   </div>
 </main>
+<nav id="tabbar" class="tabbar" role="tablist" aria-label="Sessions">
+  <button class="tab" type="button" role="tab" data-tab="running" aria-selected="true"><span class="tab-label">Running</span><span class="tab-count" id="tab-count-running"></span></button>
+  <button class="tab" type="button" role="tab" data-tab="stopped" aria-selected="false"><span class="tab-label">Stopped</span><span class="tab-count" id="tab-count-stopped"></span></button>
+  <button class="tab" type="button" role="tab" data-tab="history" aria-selected="false"><span class="tab-label">History</span><span class="tab-count" id="tab-count-history"></span></button>
+</nav>
 <div id="bulk-bar" class="bulk-bar" role="toolbar" aria-label="Bulk actions">
   <div class="bulk-top">
     <button id="bulk-cancel" class="link-btn" type="button">Cancel</button>
@@ -1199,6 +1251,7 @@ function renderSessions(sessions) {
   for (const s of page) disconnectedEl.appendChild(buildCard(s));
   setMore(discMoreEl, page.length, matches.length);
   renderBulkBar(matches);
+  updateTabs();
 }
 
 function renderBulkBar(disconnected) {
@@ -1482,6 +1535,7 @@ function renderHistory(items) {
   const page = matches.slice(0, historyLimit);
   if (!page.length && items.length) historyEl.appendChild(el('div', 'empty', 'No matches'));
   setMore(historyMoreEl, page.length, matches.length);
+  updateTabs();
   for (const h of page) {
     const card = el('div', 'session-card history-card');
     const info = el('div', 'session-info');
@@ -1535,6 +1589,7 @@ function renderParked(items) {
   const page = matches.slice(0, parkedLimit);
   if (!page.length && items.length) parkedEl.appendChild(el('div', 'empty', 'No matches'));
   setMore(parkedMoreEl, page.length, matches.length);
+  updateTabs();
   for (const p of page) {
     const card = el('div', 'session-card parked-card');
     const info = el('div', 'session-info');
@@ -1909,6 +1964,42 @@ function setupCollapse() {
   }
 }
 setupCollapse();
+
+// Bottom tab bar (phone and narrow windows only; CSS hides it and shows every
+// section from 900px). The tab is a per-device choice, kept in localStorage.
+const TAB_KEY = 'claudio.tab';
+const TABS = ['running', 'stopped', 'history'];
+let activeTab = 'running';
+try { const t = localStorage.getItem(TAB_KEY); if (TABS.includes(t)) activeTab = t; } catch (e) { /* storage blocked */ }
+const tabEmptyEl = document.getElementById('tab-empty');
+
+function updateTabs() {
+  const running = lastSessions.filter((s) => !s.disconnected);
+  const blocked = running.filter(isBlocked).length;
+  const stopped = lastSessions.filter((s) => s.disconnected).length + lastParked.length;
+  const counts = { running: running.length, stopped, history: lastHistory.length };
+  for (const t of TABS) {
+    const c = document.getElementById('tab-count-' + t);
+    c.textContent = counts[t] ? String(counts[t]) : '';
+    c.classList.toggle('attn', t === 'running' && blocked > 0);
+  }
+  document.getElementById('tab-count-running').textContent =
+    blocked ? blocked + ' need you' : (counts.running ? String(counts.running) : '');
+  const empty = { stopped: 'Nothing stopped or parked', history: 'No past conversations' }[activeTab];
+  tabEmptyEl.textContent = empty || '';
+  tabEmptyEl.classList.toggle('show', !!empty && counts[activeTab] === 0);
+}
+
+function setTab(t, scroll) {
+  activeTab = t;
+  document.body.dataset.tab = t;
+  for (const b of document.querySelectorAll('#tabbar .tab')) b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false');
+  try { localStorage.setItem(TAB_KEY, t); } catch (e) { /* stay per-visit */ }
+  if (scroll) window.scrollTo(0, 0);
+  updateTabs();
+}
+for (const b of document.querySelectorAll('#tabbar .tab')) b.addEventListener('click', () => setTab(b.dataset.tab, true));
+setTab(activeTab, false);
 
 favorites = loadFavorites();
 loadHosts().then(() => { loadFolders(); refreshSessions(); refreshParked(); refreshHistory(); });
