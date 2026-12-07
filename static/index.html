@@ -160,7 +160,7 @@
     border: 1px solid var(--border);
   }
   .session-info { min-width: 0; flex: 1; }
-  .session-name { font-weight: 600; font-size: 17px; }
+  .session-name { font-weight: 600; font-size: 17px; overflow-wrap: anywhere; }
   .session-cwd {
     color: var(--muted);
     font-size: 13px;
@@ -171,7 +171,8 @@
   .session-meta {
     display: flex;
     align-items: center;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 4px 6px;
     margin-top: 4px;
     font-size: 12px;
     color: var(--muted);
@@ -186,6 +187,8 @@
   .badge.busy, .badge.working { background: #4a3b00; color: #ffd54a; }
   .badge.idle, .badge.done { background: #0e3d1d; color: #5fe38a; }
   .badge.blocked, .badge.waiting { background: #4a0e12; color: #ff6b6b; }
+  .badge { white-space: nowrap; }
+  .badge.worktree { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .badge.worktree { background: var(--card-elevated); color: var(--muted); }
   .badge.host { background: #0e2f4a; color: #6bb8ff; }
   /* A session blocked on you is the one card that cannot wait, so it gets the
@@ -303,6 +306,9 @@
      thumb reach. Running is what needs attention, Stopped is everything that
      can be resumed (Disconnected and Parked), History is the long tail. From
      900px the multi-column layout above shows them all and the bar is gone. */
+  .conn-banner { margin: 8px 16px 0; padding: 10px 14px; border-radius: 12px; background: #4a0e12; color: #ff8a82; font-size: 14px; font-weight: 600; }
+  .conn-banner[hidden] { display: none; }
+  @media (min-width: 900px) { .conn-banner { max-width: 1352px; margin-left: auto; margin-right: auto; } }
   .tabbar, .tab-empty { display: none; }
   @media (max-width: 899px) {
     body { padding-bottom: calc(env(safe-area-inset-bottom) + 76px); }
@@ -618,6 +624,7 @@
     </div>
   </div>
 </header>
+<div id="conn-banner" class="conn-banner" role="status" hidden></div>
 <main>
   <div class="col-main">
   <section id="running-section" data-sec="running" data-pane="running">
@@ -746,7 +753,7 @@
       <textarea id="prompt" rows="3" placeholder="optional — sent as the first message" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
     </details>
 
-    <button id="spawn-btn" class="spawn-btn">Spawn Session</button>
+    <button id="spawn-btn" class="spawn-btn">Start session</button>
   </div>
 </div>
 
@@ -863,6 +870,19 @@ function toast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
 }
 
+// Rebuilding a list drops keyboard focus. Cards tag their buttons with a
+// stable data-fk, and this puts focus back on the same one afterwards.
+function keepFocus(render) {
+  const k = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.fk;
+  render();
+  if (!k) return;
+  const n = document.querySelector('[data-fk="' + CSS.escape(k) + '"]');
+  if (n) n.focus({ preventScroll: true });
+}
+function tagFocus(card, key) {
+  for (const b of card.querySelectorAll('button')) b.dataset.fk = key + ':' + b.className;
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -949,6 +969,8 @@ const PAGE_SIZE = 10;
 let discLimit = PAGE_SIZE;
 let parkedLimit = PAGE_SIZE;
 let lastParked = [];
+let lastParkedText = '';
+let lastHistoryText = '';
 let historyLimit = PAGE_SIZE;
 let lastHistory = [];
 
@@ -1188,20 +1210,37 @@ cwdInput.addEventListener('keydown', (e) => {
   }
 });
 
+let lastSessionsText = ''; // raw body of the last session list, to skip identical polls
+let lastSessionsOk = 0; // when the session list last loaded, for the offline banner
+const connBannerEl = document.getElementById('conn-banner');
+
 async function refreshSessions() {
-  // A card mid-expansion must survive the poll -- rebuilding the list here
-  // would instantly re-collapse it, which reads as broken. The toggle click
-  // handler re-renders from lastSessions directly, bypassing this guard.
-  if (expandedIds.size > 0) return;
   try {
     const res = await fetch(`${API_BASE}/api/sessions`);
     if (!res.ok) throw new Error('failed to load sessions');
-    const sessions = await res.json();
-    lastSessions = sessions || [];
-    renderSessions(lastSessions);
+    const text = await res.text();
+    lastSessionsOk = Date.now();
+    connBannerEl.hidden = true;
+    // Expanded cards live in expandedIds, so a rebuild keeps them open. An
+    // unchanged list is not rebuilt at all, which keeps focus, text selection
+    // and scroll where they are; a changed one puts focus back after.
+    if (text !== lastSessionsText) {
+      lastSessionsText = text;
+      lastSessions = JSON.parse(text) || [];
+      keepFocus(() => renderSessions(lastSessions));
+    }
+    refreshExpandedOutputs();
   } catch (e) {
-    sessionsEl.textContent = '';
-    sessionsEl.appendChild(el('div', 'empty', "Couldn't reach claudio: " + e.message));
+    // Keep the last list on screen and say so: wiping it hid what was there
+    // and the next poll then flickered it back.
+    connBannerEl.hidden = false;
+    connBannerEl.textContent = lastSessionsOk
+      ? "Can't reach claudio, retrying. Showing the list from " + ago(lastSessionsOk) + '.'
+      : "Can't reach claudio, retrying (" + e.message + ').';
+    if (!lastSessionsOk) {
+      sessionsEl.textContent = '';
+      sessionsEl.appendChild(el('div', 'empty', 'No data yet'));
+    }
   }
 }
 
@@ -1234,7 +1273,13 @@ function renderSessions(sessions) {
   document.title = (blocked ? '(' + blocked + ') ' : '') + 'Claudio';
   sessionsEl.textContent = '';
   if (!running.length) {
-    sessionsEl.appendChild(el('div', 'empty', 'No sessions running'));
+    const none = el('div', 'empty', 'No sessions running');
+    const start = el('button', 'link-btn', 'Start a session');
+    start.type = 'button';
+    start.addEventListener('click', () => openModal(null));
+    none.appendChild(el('br'));
+    none.appendChild(start);
+    sessionsEl.appendChild(none);
   }
   for (const s of running) sessionsEl.appendChild(buildCard(s));
 
@@ -1373,9 +1418,9 @@ function buildCard(s) {
         expandRow.appendChild(connectBtn);
       }
       expandRow.appendChild(stopBtn);
-      // Kill is destructive, so it lives behind the tap-to-expand rather than
+      // Delete is destructive, so it lives behind the tap-to-expand rather than
       // beside Park where a thumb scrolling the list can land on it.
-      const killBtn = el('button', 'kill-btn', 'Kill');
+      const killBtn = el('button', 'kill-btn', 'Delete');
       killBtn.type = 'button';
       killBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1386,6 +1431,7 @@ function buildCard(s) {
     }
     card.appendChild(renderOutputPanel(s));
   }
+  tagFocus(card, s.id);
   return card;
 }
 
@@ -1459,6 +1505,37 @@ async function loadOutput(id) {
   if (expandedIds.has(id)) renderSessions(lastSessions);
 }
 
+// An expanded card's recent output is fetched when it opens; this keeps it
+// current while it stays open. It updates quietly: no loading state, and a
+// re-render only when the output actually changed.
+let refreshingOutputs = false;
+async function refreshExpandedOutputs() {
+  if (refreshingOutputs) return;
+  refreshingOutputs = true;
+  try {
+    let changed = false;
+    for (const id of [...expandedIds]) {
+      const s = lastSessions.find((x) => x.id === id);
+      if (!s || s.disconnected || !outputCache.has(id) || outputCache.get(id).loading) continue;
+      try {
+        const res = await fetch(`${API_BASE}/api/sessions/${id}/output${hostQ(hostOfId(id))}`);
+        const body = await res.json();
+        if (!res.ok || !expandedIds.has(id)) continue;
+        const prev = outputCache.get(id);
+        if (JSON.stringify(prev && prev.data) !== JSON.stringify(body)) {
+          outputCache.set(id, { data: body });
+          changed = true;
+        }
+      } catch (e) {
+        // keep what is on screen; the next poll tries again
+      }
+    }
+    if (changed) keepFocus(() => renderSessions(lastSessions));
+  } finally {
+    refreshingOutputs = false;
+  }
+}
+
 // Park stops the session and saves its conversation to disk, so it leaves
 // the agent list and the Remote Control app until resumed. No confirm: it is
 // reversible from the Parked section.
@@ -1500,7 +1577,10 @@ async function refreshParked() {
   try {
     const res = await fetch(`${API_BASE}/api/parked`);
     if (!res.ok) return;
-    renderParked((await res.json()) || []);
+    const text = await res.text();
+    if (text === lastParkedText) return;
+    lastParkedText = text;
+    keepFocus(() => renderParked(JSON.parse(text) || []));
   } catch (e) {
     // a failed poll keeps the last list on screen
   }
@@ -1514,7 +1594,10 @@ async function refreshHistory() {
   try {
     const res = await fetch(`${API_BASE}/api/history`);
     if (!res.ok) return;
-    renderHistory((await res.json()) || []);
+    const text = await res.text();
+    if (text === lastHistoryText) return;
+    lastHistoryText = text;
+    keepFocus(() => renderHistory(JSON.parse(text) || []));
   } catch (e) {
     // a failed poll keeps the last list on screen
   }
@@ -1555,6 +1638,7 @@ function renderHistory(items) {
     resumeBtn.addEventListener('click', () => onResumeHistory(resumeBtn, h));
     actions.appendChild(resumeBtn);
     card.appendChild(actions);
+    tagFocus(card, 'h:' + h.uuid);
     historyEl.appendChild(card);
   }
 }
@@ -1614,6 +1698,7 @@ function renderParked(items) {
     delBtn.addEventListener('click', () => onDeleteParked(delBtn, p));
     actions.appendChild(delBtn);
     card.appendChild(actions);
+    tagFocus(card, 'p:' + p.slug);
     parkedEl.appendChild(card);
   }
 }
@@ -1861,7 +1946,7 @@ spawnBtn.addEventListener('click', async () => {
   const name = nameInput.value.trim() || basename(cwd);
   if (!cwd) { toast('Pick or type a folder first'); return; }
   spawnBtn.disabled = true;
-  spawnBtn.textContent = 'Spawning…';
+  spawnBtn.textContent = 'Starting…';
   try {
     // Model/effort/permission-mode/prompt are only included when set, so a
     // blank field is genuinely absent from the request body -- the server
@@ -1899,7 +1984,7 @@ spawnBtn.addEventListener('click', async () => {
     toast(err.message);
   } finally {
     spawnBtn.disabled = false;
-    spawnBtn.textContent = 'Spawn Session';
+    spawnBtn.textContent = 'Start session';
   }
 });
 
@@ -2006,6 +2091,8 @@ loadHosts().then(() => { loadFolders(); refreshSessions(); refreshParked(); refr
 setInterval(refreshSessions, 4000);
 setInterval(refreshParked, 4000);
 setInterval(refreshHistory, 30000);
+// Unchanged polls skip the rebuild, so relative times ("5m ago") get their own refresh.
+setInterval(() => keepFocus(() => { renderSessions(lastSessions); renderParked(lastParked); renderHistory(lastHistory); }), 60000);
 setInterval(loadHosts, 30000);
 </script>
 </body>
