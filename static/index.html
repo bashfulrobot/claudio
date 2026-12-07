@@ -160,7 +160,7 @@
     border: 1px solid var(--border);
   }
   .session-info { min-width: 0; flex: 1; }
-  .session-name { font-weight: 600; font-size: 17px; }
+  .session-name { font-weight: 600; font-size: 17px; overflow-wrap: anywhere; }
   .session-cwd {
     color: var(--muted);
     font-size: 13px;
@@ -303,6 +303,9 @@
      thumb reach. Running is what needs attention, Stopped is everything that
      can be resumed (Disconnected and Parked), History is the long tail. From
      900px the multi-column layout above shows them all and the bar is gone. */
+  .conn-banner { margin: 8px 16px 0; padding: 10px 14px; border-radius: 12px; background: #4a0e12; color: #ff8a82; font-size: 14px; font-weight: 600; }
+  .conn-banner[hidden] { display: none; }
+  @media (min-width: 900px) { .conn-banner { max-width: 1352px; margin-left: auto; margin-right: auto; } }
   .tabbar, .tab-empty { display: none; }
   @media (max-width: 899px) {
     body { padding-bottom: calc(env(safe-area-inset-bottom) + 76px); }
@@ -618,6 +621,7 @@
     </div>
   </div>
 </header>
+<div id="conn-banner" class="conn-banner" role="status" hidden></div>
 <main>
   <div class="col-main">
   <section id="running-section" data-sec="running" data-pane="running">
@@ -746,7 +750,7 @@
       <textarea id="prompt" rows="3" placeholder="optional — sent as the first message" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
     </details>
 
-    <button id="spawn-btn" class="spawn-btn">Spawn Session</button>
+    <button id="spawn-btn" class="spawn-btn">Start session</button>
   </div>
 </div>
 
@@ -1188,6 +1192,9 @@ cwdInput.addEventListener('keydown', (e) => {
   }
 });
 
+let lastSessionsOk = 0; // when the session list last loaded, for the offline banner
+const connBannerEl = document.getElementById('conn-banner');
+
 async function refreshSessions() {
   // A card mid-expansion must survive the poll -- rebuilding the list here
   // would instantly re-collapse it, which reads as broken. The toggle click
@@ -1198,10 +1205,20 @@ async function refreshSessions() {
     if (!res.ok) throw new Error('failed to load sessions');
     const sessions = await res.json();
     lastSessions = sessions || [];
+    lastSessionsOk = Date.now();
+    connBannerEl.hidden = true;
     renderSessions(lastSessions);
   } catch (e) {
-    sessionsEl.textContent = '';
-    sessionsEl.appendChild(el('div', 'empty', "Couldn't reach claudio: " + e.message));
+    // Keep the last list on screen and say so: wiping it hid what was there
+    // and the next poll then flickered it back.
+    connBannerEl.hidden = false;
+    connBannerEl.textContent = lastSessionsOk
+      ? "Can't reach claudio, retrying. Showing the list from " + ago(lastSessionsOk) + '.'
+      : "Can't reach claudio, retrying (" + e.message + ').';
+    if (!lastSessionsOk) {
+      sessionsEl.textContent = '';
+      sessionsEl.appendChild(el('div', 'empty', 'No data yet'));
+    }
   }
 }
 
@@ -1234,7 +1251,13 @@ function renderSessions(sessions) {
   document.title = (blocked ? '(' + blocked + ') ' : '') + 'Claudio';
   sessionsEl.textContent = '';
   if (!running.length) {
-    sessionsEl.appendChild(el('div', 'empty', 'No sessions running'));
+    const none = el('div', 'empty', 'No sessions running');
+    const start = el('button', 'link-btn', 'Start a session');
+    start.type = 'button';
+    start.addEventListener('click', () => openModal(null));
+    none.appendChild(el('br'));
+    none.appendChild(start);
+    sessionsEl.appendChild(none);
   }
   for (const s of running) sessionsEl.appendChild(buildCard(s));
 
@@ -1373,9 +1396,9 @@ function buildCard(s) {
         expandRow.appendChild(connectBtn);
       }
       expandRow.appendChild(stopBtn);
-      // Kill is destructive, so it lives behind the tap-to-expand rather than
+      // Delete is destructive, so it lives behind the tap-to-expand rather than
       // beside Park where a thumb scrolling the list can land on it.
-      const killBtn = el('button', 'kill-btn', 'Kill');
+      const killBtn = el('button', 'kill-btn', 'Delete');
       killBtn.type = 'button';
       killBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1861,7 +1884,7 @@ spawnBtn.addEventListener('click', async () => {
   const name = nameInput.value.trim() || basename(cwd);
   if (!cwd) { toast('Pick or type a folder first'); return; }
   spawnBtn.disabled = true;
-  spawnBtn.textContent = 'Spawning…';
+  spawnBtn.textContent = 'Starting…';
   try {
     // Model/effort/permission-mode/prompt are only included when set, so a
     // blank field is genuinely absent from the request body -- the server
@@ -1899,7 +1922,7 @@ spawnBtn.addEventListener('click', async () => {
     toast(err.message);
   } finally {
     spawnBtn.disabled = false;
-    spawnBtn.textContent = 'Spawn Session';
+    spawnBtn.textContent = 'Start session';
   }
 });
 
