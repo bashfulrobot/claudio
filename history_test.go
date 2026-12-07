@@ -40,6 +40,21 @@ func TestListHistory(t *testing.T) {
 	}
 }
 
+func TestRunBulkReportsEachItem(t *testing.T) {
+	res, err := runBulk([]string{"a", "bad", "a"}, func(id string) error {
+		if id == "bad" {
+			return os.ErrPermission
+		}
+		return nil
+	})
+	if err != nil || len(res) != 2 || !res[0].OK || res[1].OK || res[1].Error == "" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if _, err := runBulk(nil, nil); err == nil {
+		t.Fatal("empty ids accepted")
+	}
+}
+
 func TestResumeHistoryRejectsBadID(t *testing.T) {
 	if err := resumeHistory("claude", "git", nil, "../etc/passwd"); err == nil {
 		t.Fatal("want error")

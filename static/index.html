@@ -630,6 +630,7 @@
   <section id="running-section" data-sec="running" data-pane="running">
     <div class="section-head">
       <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="running-body"><span class="chev" aria-hidden="true">▾</span>Running <span id="running-count"></span></button></h2>
+      <button class="link-btn sel-btn" data-sel="running" type="button">Select</button>
     </div>
     <div id="running-body" class="sec-body">
       <div id="sessions" class="card-list">
@@ -642,7 +643,7 @@
   <section id="disconnected-section" data-sec="disconnected" data-pane="stopped" hidden>
     <div class="section-head">
       <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="disconnected-body"><span class="chev" aria-hidden="true">▾</span>Disconnected <span id="disc-count"></span></button></h2>
-      <button id="select-btn" class="link-btn" type="button">Select</button>
+      <button id="select-btn" class="link-btn sel-btn" data-sel="disconnected" type="button">Select</button>
     </div>
     <div id="disconnected-body" class="sec-body">
       <input id="disc-filter" class="list-filter" type="text" placeholder="Filter by name, folder or host" aria-label="Filter disconnected sessions" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
@@ -653,6 +654,7 @@
   <section id="parked-section" data-sec="parked" data-pane="stopped" hidden>
     <div class="section-head">
       <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="parked-body"><span class="chev" aria-hidden="true">▾</span>Parked <span id="parked-count"></span></button></h2>
+      <button class="link-btn sel-btn" data-sel="parked" type="button">Select</button>
     </div>
     <div id="parked-body" class="sec-body">
       <input id="parked-filter" class="list-filter" type="text" placeholder="Filter by name, repo or host" aria-label="Filter parked work" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
@@ -663,6 +665,7 @@
   <section id="history-section" data-sec="history" data-pane="history" hidden>
     <div class="section-head">
       <h2><button class="sec-toggle" type="button" aria-expanded="true" aria-controls="history-body"><span class="chev" aria-hidden="true">▾</span>History <span id="history-count"></span></button></h2>
+      <button class="link-btn sel-btn" data-sel="history" type="button">Select</button>
     </div>
     <div id="history-body" class="sec-body">
       <input id="history-filter" class="list-filter" type="text" placeholder="Filter by title, folder or host" aria-label="Filter past conversations" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
@@ -763,7 +766,6 @@ const disconnectedEl = document.getElementById('disconnected');
 const disconnectedSectionEl = document.getElementById('disconnected-section');
 const discCountEl = document.getElementById('disc-count');
 const runningCountEl = document.getElementById('running-count');
-const selectBtnEl = document.getElementById('select-btn');
 const parkedEl = document.getElementById('parked');
 const parkedSectionEl = document.getElementById('parked-section');
 const parkedCountEl = document.getElementById('parked-count');
@@ -811,8 +813,20 @@ let currentResults = [];   // entries currently rendered in the fuzzy dropdown
 let highlightedIndex = -1; // keyboard-selected row within currentResults, -1 = none
 let lastSessions = [];     // most recently fetched session list, so a card's expand/collapse toggle can re-render without a round trip
 let expandedIds = new Set(); // session ids with their action row expanded — survives re-render, and pauses the 4s poll (see refreshSessions)
-let selectMode = false;      // Disconnected list shows checkboxes and the bulk bar
-let selectedIds = new Set(); // disconnected session ids ticked in select mode
+// Select mode works on one list at a time: selSec names it (running,
+// disconnected, parked or history), and only that list shows ticks and the
+// bulk bar. Keys are the session id for session lists, and host + slug or
+// uuid for parked and history, since two hosts can share a slug.
+let selSec = null;
+let selectedIds = new Set();
+const selMatches = { running: [], disconnected: [], parked: [], history: [] }; // every selectable key now shown (filters applied), for "All"
+const BULK = {
+  running: { primary: ['Park', 'park'], del: true, noun: 'session' },
+  disconnected: { primary: ['Resume', 'resume'], del: true, noun: 'session' },
+  parked: { primary: ['Resume', 'resume'], del: true, noun: 'parked item' },
+  history: { primary: ['Resume', 'resume'], del: false, noun: 'conversation' },
+};
+const hkey = (host, id) => (host || '') + '\u0000' + id;
 let bulkBusy = false;        // a bulk request is in flight; buttons stay disabled
 let outputCache = new Map(); // session id -> {loading} | {error} | {data: SessionOutput} for the expanded output panel
 let hosts = [];              // [{name, local?, online}] from /api/hosts; more than one entry turns on the host UI
@@ -1259,9 +1273,8 @@ function renderSessions(sessions) {
 
   // Drop ticks for sessions that vanished since the last poll so the bulk
   // bar never counts or acts on ids that no longer exist.
-  const liveIds = new Set(disconnected.map((s) => s.id));
-  for (const id of [...selectedIds]) if (!liveIds.has(id)) selectedIds.delete(id);
-  if (!disconnected.length) selectMode = false;
+  selMatches.running = running.map((s) => s.id);
+  pruneSelection('running', selMatches.running);
 
   // Blocked sessions first; the sort is stable, so the rest keep their order.
   running.sort((a, b) => isBlocked(b) - isBlocked(a));
@@ -1286,27 +1299,81 @@ function renderSessions(sessions) {
   disconnectedEl.textContent = '';
   disconnectedSectionEl.hidden = !disconnected.length;
   const matches = discMatches();
+  selMatches.disconnected = matches.map((s) => s.id);
+  pruneSelection('disconnected', disconnected.map((s) => s.id));
   discCountEl.textContent = !disconnected.length ? ''
     : matches.length === disconnected.length ? '(' + disconnected.length + ')'
     : '(' + matches.length + ' of ' + disconnected.length + ')';
-  selectBtnEl.textContent = selectMode ? 'Cancel' : 'Select';
   discFilterEl.hidden = disconnected.length <= PAGE_SIZE && !discFilterEl.value;
   const page = matches.slice(0, discLimit);
   if (!page.length && disconnected.length) disconnectedEl.appendChild(el('div', 'empty', 'No matches'));
   for (const s of page) disconnectedEl.appendChild(buildCard(s));
   setMore(discMoreEl, page.length, matches.length);
-  renderBulkBar(matches);
+  renderBulkBar();
   updateTabs();
 }
 
-function renderBulkBar(disconnected) {
-  bulkBarEl.classList.toggle('show', selectMode);
-  document.body.classList.toggle('selecting', selectMode);
-  bulkCountEl.textContent = selectedIds.size + ' selected';
+// Drops ticks for items that vanished since the last poll, and leaves select
+// mode when the list being selected is empty, so the bar never counts or acts
+// on things that no longer exist.
+function pruneSelection(sec, liveKeys) {
+  if (selSec !== sec) return;
+  const live = new Set(liveKeys);
+  for (const k of [...selectedIds]) if (!live.has(k)) selectedIds.delete(k);
+  if (!live.size) { selSec = null; selectedIds.clear(); }
+}
+
+function renderBulkBar() {
+  const on = selSec !== null;
+  bulkBarEl.classList.toggle('show', on);
+  document.body.classList.toggle('selecting', on);
+  for (const b of document.querySelectorAll('.sel-btn')) {
+    b.textContent = selSec === b.dataset.sel ? 'Cancel' : 'Select';
+    if (b.dataset.sel === 'running') b.hidden = !selMatches.running.length;
+  }
+  if (!on) return;
+  const cfg = BULK[selSec];
   const none = selectedIds.size === 0 || bulkBusy;
+  bulkCountEl.textContent = selectedIds.size + ' selected';
+  bulkResumeEl.textContent = cfg.primary[0];
   bulkResumeEl.disabled = none;
+  bulkDeleteEl.hidden = !cfg.del;
   bulkDeleteEl.disabled = none;
-  bulkAllEl.textContent = selectedIds.size === disconnected.length ? 'None' : 'All';
+  bulkAllEl.textContent = selectedIds.size === selMatches[selSec].length ? 'None' : 'All';
+}
+
+function rerenderAll() {
+  renderSessions(lastSessions);
+  renderParked(lastParked);
+  renderHistory(lastHistory);
+}
+
+function toggleSelect(sec) {
+  selSec = selSec === sec ? null : sec;
+  selectedIds.clear();
+  expandedIds.clear();
+  rerenderAll();
+}
+
+// Turns a parked or history card into a tick-to-select row while its list is
+// the one being selected. Returns false (and touches nothing) otherwise.
+function selectRow(card, info, sec, key, rerender) {
+  if (selSec !== sec) return false;
+  const on = selectedIds.has(key);
+  card.classList.toggle('selected', on);
+  card.setAttribute('aria-selected', on ? 'true' : 'false');
+  const row = el('div', 'session-row');
+  row.appendChild(el('div', 'select-dot' + (on ? ' on' : ''), on ? '✓' : ''));
+  const toggle = el('button', 'session-toggle');
+  toggle.type = 'button';
+  toggle.appendChild(info);
+  toggle.addEventListener('click', () => {
+    if (selectedIds.has(key)) selectedIds.delete(key); else selectedIds.add(key);
+    rerender();
+  });
+  row.appendChild(toggle);
+  card.appendChild(row);
+  return true;
 }
 
 // True when the session is stopped waiting on the user (a permission prompt
@@ -1318,15 +1385,16 @@ function isBlocked(s) {
 function buildCard(s) {
   const state = (s.state || s.status || '').toLowerCase();
   const displayName = s.name || s.id || 'unnamed';
-  const selected = selectMode && s.disconnected && selectedIds.has(s.id);
+  const selecting = selSec === (s.disconnected ? 'disconnected' : 'running');
+  const selected = selecting && selectedIds.has(s.id);
 
   const card = el('div', 'session-card' + (selected ? ' selected' : '') + (isBlocked(s) ? ' needs-you' : ''));
-  if (selectMode && s.disconnected) card.setAttribute('aria-selected', selected ? 'true' : 'false');
+  if (selecting) card.setAttribute('aria-selected', selected ? 'true' : 'false');
   const row = el('div', 'session-row');
 
   const toggle = el('button', 'session-toggle');
   toggle.type = 'button';
-  if (!s.disconnected) toggle.setAttribute('aria-expanded', expandedIds.has(s.id) ? 'true' : 'false');
+  if (!s.disconnected && !selecting) toggle.setAttribute('aria-expanded', expandedIds.has(s.id) ? 'true' : 'false');
   const info = el('div', 'session-info');
   info.appendChild(el('div', 'session-name', displayName));
   info.appendChild(el('div', 'session-cwd', s.repo || s.cwd || ''));
@@ -1341,7 +1409,7 @@ function buildCard(s) {
   if (isBlocked(s)) info.appendChild(el('div', 'needs-banner', '⚠ Needs your input' + (s.waitingFor ? ' — ' + s.waitingFor : '')));
   toggle.appendChild(info);
 
-  if (selectMode && s.disconnected) {
+  if (selecting) {
     // In select mode a tap on the card ticks it; expanding output is off.
     row.appendChild(el('div', 'select-dot' + (selected ? ' on' : ''), selected ? '✓' : ''));
     toggle.addEventListener('click', () => {
@@ -1358,7 +1426,7 @@ function buildCard(s) {
   }
   row.appendChild(toggle);
 
-  if (!s.disconnected) {
+  if (!s.disconnected && !selecting) {
     const parkBtn = el('button', 'park-btn', 'Park');
     parkBtn.type = 'button';
     parkBtn.addEventListener('click', (e) => {
@@ -1374,7 +1442,7 @@ function buildCard(s) {
   // Disconnected cards carry their two actions in plain view: a 44pt
   // Resume/Delete pair beats tap-to-reveal when the whole point is clearing
   // several of them quickly from a phone.
-  if (s.disconnected && !selectMode) {
+  if (s.disconnected && !selecting) {
     const actions = el('div', 'card-actions');
     const resumeBtn = el('button', 'resume-btn', 'Resume');
     resumeBtn.type = 'button';
@@ -1387,7 +1455,7 @@ function buildCard(s) {
     card.appendChild(actions);
   }
 
-  if (expandedIds.has(s.id)) {
+  if (expandedIds.has(s.id) && !selecting) {
     if (!s.disconnected) {
       const expandRow = el('div', 'expand-row');
       const stopBtn = el('button', 'stop-btn', 'Stop');
@@ -1618,6 +1686,9 @@ function renderHistory(items) {
   const page = matches.slice(0, historyLimit);
   if (!page.length && items.length) historyEl.appendChild(el('div', 'empty', 'No matches'));
   setMore(historyMoreEl, page.length, matches.length);
+  selMatches.history = matches.map((h) => hkey(h.host, h.uuid));
+  pruneSelection('history', items.map((h) => hkey(h.host, h.uuid)));
+  renderBulkBar();
   updateTabs();
   for (const h of page) {
     const card = el('div', 'session-card history-card');
@@ -1629,6 +1700,11 @@ function renderHistory(items) {
     if (h.folderGone) meta.appendChild(el('span', 'badge blocked', 'folder gone'));
     if (h.updated) meta.appendChild(timeSpan(historyWhen(h)));
     info.appendChild(meta);
+    if (selectRow(card, info, 'history', hkey(h.host, h.uuid), () => renderHistory(lastHistory))) {
+      tagFocus(card, 'h:' + h.uuid);
+      historyEl.appendChild(card);
+      continue;
+    }
     card.appendChild(info);
 
     const actions = el('div', 'card-actions');
@@ -1673,6 +1749,9 @@ function renderParked(items) {
   const page = matches.slice(0, parkedLimit);
   if (!page.length && items.length) parkedEl.appendChild(el('div', 'empty', 'No matches'));
   setMore(parkedMoreEl, page.length, matches.length);
+  selMatches.parked = matches.map((p) => hkey(p.host, p.slug));
+  pruneSelection('parked', items.map((p) => hkey(p.host, p.slug)));
+  renderBulkBar();
   updateTabs();
   for (const p of page) {
     const card = el('div', 'session-card parked-card');
@@ -1685,6 +1764,11 @@ function renderParked(items) {
     if (p.folderGone) meta.appendChild(el('span', 'badge blocked', 'folder gone'));
     if (p.created) meta.appendChild(timeSpan(parkedWhen(p)));
     info.appendChild(meta);
+    if (selectRow(card, info, 'parked', hkey(p.host, p.slug), () => renderParked(lastParked))) {
+      tagFocus(card, 'p:' + p.slug);
+      parkedEl.appendChild(card);
+      continue;
+    }
     card.appendChild(info);
 
     const actions = el('div', 'card-actions');
@@ -1791,63 +1875,75 @@ async function onResume(btn, id, name) {
   }
 }
 
-// One request for the whole selection; the server reports each id on its own,
-// because `claude rm` can refuse a single session (unpushed commits) while
-// the rest go through. Refused ones stay listed and ticked so a retry or a
-// terminal fix is one tap away.
+// One request per host for the whole selection; the server reports each item
+// on its own, because `claude rm` can refuse a single session (unpushed
+// commits) while the rest go through. Refused ones stay listed and ticked so a
+// retry or a terminal fix is one tap away.
+const BULK_PATH = { running: '/api/sessions/bulk', disconnected: '/api/sessions/bulk', parked: '/api/parked/bulk', history: '/api/history/bulk' };
+const BULK_VERB = { remove: 'Deleted', resume: 'Resumed', park: 'Parked' };
+
 async function onBulk(action) {
-  const ids = [...selectedIds];
-  if (!ids.length || bulkBusy) return;
-  if (action === 'remove' && !confirm(`Delete ${ids.length} session${ids.length === 1 ? '' : 's'}?`)) return;
+  const sec = selSec;
+  const keys = [...selectedIds];
+  if (!sec || !keys.length || bulkBusy) return;
+  const cfg = BULK[sec];
+  const n = keys.length;
+  const noun = cfg.noun + (n === 1 ? '' : 's');
+  if (action === 'remove') {
+    const tail = sec === 'parked' ? ' Their saved conversations are removed.' : '';
+    if (!confirm(`Delete ${n} ${noun}?${tail}`)) return;
+  }
   bulkBusy = true;
-  renderBulkBar(lastSessions.filter((s) => s.disconnected));
+  renderBulkBar();
   try {
-    // One request per host: each claudio only knows its own sessions.
+    // One request per host: each claudio only knows its own items.
+    const split = (k) => (sec === 'parked' || sec === 'history')
+      ? { host: k.split('\u0000')[0], id: k.split('\u0000')[1] }
+      : { host: hostOfId(k) || '', id: k };
     const byHost = new Map();
-    for (const id of ids) {
-      const h = hostOfId(id) || '';
-      if (!byHost.has(h)) byHost.set(h, []);
-      byHost.get(h).push(id);
+    for (const k of keys) {
+      const { host, id } = split(k);
+      if (!byHost.has(host)) byHost.set(host, []);
+      byHost.get(host).push(id);
     }
     const results = [];
-    for (const [h, hostIds] of byHost) {
-      const res = await fetch(`${API_BASE}/api/sessions/bulk${hostQ(h)}`, {
+    for (const [h, ids] of byHost) {
+      const res = await fetch(`${API_BASE}${BULK_PATH[sec]}${hostQ(h)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, ids: hostIds }),
+        body: JSON.stringify({ action, ids }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'bulk request failed');
-      results.push(...body.results);
+      for (const r of body.results) results.push({ ...r, host: h });
     }
     const failed = results.filter((r) => !r.ok);
     const done = results.length - failed.length;
     for (const r of results) {
-      if (r.ok) { selectedIds.delete(r.id); outputCache.delete(r.id); }
+      if (!r.ok) continue;
+      selectedIds.delete((sec === 'parked' || sec === 'history') ? hkey(r.host, r.id) : r.id);
+      outputCache.delete(r.id);
     }
-    const verb = action === 'remove' ? 'Deleted' : 'Resumed';
-    let msg = `${verb} ${done}`;
+    let msg = `${BULK_VERB[action]} ${done}`;
     if (failed.length) msg += `, ${failed.length} failed: ${failed[0].error.slice(0, 120)}`;
     toast(msg);
-    if (!selectedIds.size) selectMode = false;
+    if (!selectedIds.size) selSec = null;
   } catch (err) {
     toast(err.message);
   }
   bulkBusy = false;
-  expandedIds.clear(); // refreshSessions skips while a card is expanded
+  expandedIds.clear();
   refreshSessions();
+  refreshParked();
+  refreshHistory();
+  rerenderAll();
 }
 
-selectBtnEl.addEventListener('click', () => {
-  selectMode = !selectMode;
-  if (!selectMode) selectedIds.clear();
-  expandedIds.clear();
-  renderSessions(lastSessions);
-});
+for (const b of document.querySelectorAll('.sel-btn')) b.addEventListener('click', () => toggleSelect(b.dataset.sel));
 bulkCancelEl.addEventListener('click', () => {
-  selectMode = false;
+  selSec = null;
   selectedIds.clear();
-  renderSessions(lastSessions);
+  rerenderAll();
 });
 discFilterEl.addEventListener('input', () => { discLimit = PAGE_SIZE; renderSessions(lastSessions); });
 discMoreEl.addEventListener('click', () => { discLimit += PAGE_SIZE; renderSessions(lastSessions); });
@@ -1856,12 +1952,13 @@ parkedMoreEl.addEventListener('click', () => { parkedLimit += PAGE_SIZE; renderP
 historyFilterEl.addEventListener('input', () => { historyLimit = PAGE_SIZE; renderHistory(lastHistory); });
 historyMoreEl.addEventListener('click', () => { historyLimit += PAGE_SIZE; renderHistory(lastHistory); });
 bulkAllEl.addEventListener('click', () => {
-  const disconnected = discMatches(); // "All" means every match, across pages
-  if (selectedIds.size === disconnected.length) selectedIds.clear();
-  else for (const s of disconnected) selectedIds.add(s.id);
-  renderSessions(lastSessions);
+  if (!selSec) return;
+  const all = selMatches[selSec]; // "All" means every match, across pages
+  if (selectedIds.size === all.length) selectedIds.clear();
+  else for (const k of all) selectedIds.add(k);
+  rerenderAll();
 });
-bulkResumeEl.addEventListener('click', () => onBulk('resume'));
+bulkResumeEl.addEventListener('click', () => onBulk(BULK[selSec].primary[1]));
 bulkDeleteEl.addEventListener('click', () => onBulk('remove'));
 
 async function loadFolders() {

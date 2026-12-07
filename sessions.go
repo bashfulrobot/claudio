@@ -523,23 +523,31 @@ type BulkResult struct {
 // bulkAction applies "remove" or "resume" to each id in turn. Sequential on
 // purpose: `claude rm` and `respawn` both go through one supervisor, and a
 // predictable order keeps the failure messages attributable.
-func bulkAction(claudeBin, action string, ids []string) ([]BulkResult, error) {
-	var run func(string, string) error
+func bulkAction(claudeBin, gitBin, action string, ids []string) ([]BulkResult, error) {
+	var run func(string) error
 	switch action {
 	case "remove":
-		run = killSession
+		run = func(id string) error { return killSession(claudeBin, id) }
 	case "resume":
-		run = resumeSession
+		run = func(id string) error { return resumeSession(claudeBin, id) }
+	case "park":
+		run = func(id string) error { _, err := parkSession(claudeBin, gitBin, id); return err }
 	default:
 		return nil, fmt.Errorf("unknown bulk action %q", action)
 	}
+	return runBulk(ids, run)
+}
+
+// runBulk applies run to each distinct id in order and reports every outcome
+// on its own, so one refusal never hides the others. It is shared by the
+// session, parked and history bulk endpoints.
+func runBulk(ids []string, run func(string) error) ([]BulkResult, error) {
 	if len(ids) == 0 {
-		return nil, fmt.Errorf("no session ids given")
+		return nil, fmt.Errorf("no ids given")
 	}
 	if len(ids) > maxBulkIDs {
-		return nil, fmt.Errorf("too many sessions (max %d)", maxBulkIDs)
+		return nil, fmt.Errorf("too many items (max %d)", maxBulkIDs)
 	}
-
 	seen := make(map[string]bool, len(ids))
 	results := make([]BulkResult, 0, len(ids))
 	for _, id := range ids {
@@ -548,7 +556,7 @@ func bulkAction(claudeBin, action string, ids []string) ([]BulkResult, error) {
 		}
 		seen[id] = true
 		r := BulkResult{ID: id, OK: true}
-		if err := run(claudeBin, id); err != nil {
+		if err := run(id); err != nil {
 			r.OK = false
 			r.Error = err.Error()
 		}
