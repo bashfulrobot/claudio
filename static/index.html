@@ -1224,10 +1224,12 @@ async function refreshSessions() {
     // Expanded cards live in expandedIds, so a rebuild keeps them open. An
     // unchanged list is not rebuilt at all, which keeps focus, text selection
     // and scroll where they are; a changed one puts focus back after.
-    if (text === lastSessionsText) return;
-    lastSessionsText = text;
-    lastSessions = JSON.parse(text) || [];
-    keepFocus(() => renderSessions(lastSessions));
+    if (text !== lastSessionsText) {
+      lastSessionsText = text;
+      lastSessions = JSON.parse(text) || [];
+      keepFocus(() => renderSessions(lastSessions));
+    }
+    refreshExpandedOutputs();
   } catch (e) {
     // Keep the last list on screen and say so: wiping it hid what was there
     // and the next poll then flickered it back.
@@ -1501,6 +1503,37 @@ async function loadOutput(id) {
   // collapsed it (or collapsed and re-expanded a different one) while the
   // fetch was in flight.
   if (expandedIds.has(id)) renderSessions(lastSessions);
+}
+
+// An expanded card's recent output is fetched when it opens; this keeps it
+// current while it stays open. It updates quietly: no loading state, and a
+// re-render only when the output actually changed.
+let refreshingOutputs = false;
+async function refreshExpandedOutputs() {
+  if (refreshingOutputs) return;
+  refreshingOutputs = true;
+  try {
+    let changed = false;
+    for (const id of [...expandedIds]) {
+      const s = lastSessions.find((x) => x.id === id);
+      if (!s || s.disconnected || !outputCache.has(id) || outputCache.get(id).loading) continue;
+      try {
+        const res = await fetch(`${API_BASE}/api/sessions/${id}/output${hostQ(hostOfId(id))}`);
+        const body = await res.json();
+        if (!res.ok || !expandedIds.has(id)) continue;
+        const prev = outputCache.get(id);
+        if (JSON.stringify(prev && prev.data) !== JSON.stringify(body)) {
+          outputCache.set(id, { data: body });
+          changed = true;
+        }
+      } catch (e) {
+        // keep what is on screen; the next poll tries again
+      }
+    }
+    if (changed) keepFocus(() => renderSessions(lastSessions));
+  } finally {
+    refreshingOutputs = false;
+  }
 }
 
 // Park stops the session and saves its conversation to disk, so it leaves
