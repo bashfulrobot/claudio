@@ -171,7 +171,8 @@
   .session-meta {
     display: flex;
     align-items: center;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 4px 6px;
     margin-top: 4px;
     font-size: 12px;
     color: var(--muted);
@@ -186,6 +187,8 @@
   .badge.busy, .badge.working { background: #4a3b00; color: #ffd54a; }
   .badge.idle, .badge.done { background: #0e3d1d; color: #5fe38a; }
   .badge.blocked, .badge.waiting { background: #4a0e12; color: #ff6b6b; }
+  .badge { white-space: nowrap; }
+  .badge.worktree { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .badge.worktree { background: var(--card-elevated); color: var(--muted); }
   .badge.host { background: #0e2f4a; color: #6bb8ff; }
   /* A session blocked on you is the one card that cannot wait, so it gets the
@@ -867,6 +870,19 @@ function toast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
 }
 
+// Rebuilding a list drops keyboard focus. Cards tag their buttons with a
+// stable data-fk, and this puts focus back on the same one afterwards.
+function keepFocus(render) {
+  const k = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.fk;
+  render();
+  if (!k) return;
+  const n = document.querySelector('[data-fk="' + CSS.escape(k) + '"]');
+  if (n) n.focus({ preventScroll: true });
+}
+function tagFocus(card, key) {
+  for (const b of card.querySelectorAll('button')) b.dataset.fk = key + ':' + b.className;
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -953,6 +969,8 @@ const PAGE_SIZE = 10;
 let discLimit = PAGE_SIZE;
 let parkedLimit = PAGE_SIZE;
 let lastParked = [];
+let lastParkedText = '';
+let lastHistoryText = '';
 let historyLimit = PAGE_SIZE;
 let lastHistory = [];
 
@@ -1192,22 +1210,24 @@ cwdInput.addEventListener('keydown', (e) => {
   }
 });
 
+let lastSessionsText = ''; // raw body of the last session list, to skip identical polls
 let lastSessionsOk = 0; // when the session list last loaded, for the offline banner
 const connBannerEl = document.getElementById('conn-banner');
 
 async function refreshSessions() {
-  // A card mid-expansion must survive the poll -- rebuilding the list here
-  // would instantly re-collapse it, which reads as broken. The toggle click
-  // handler re-renders from lastSessions directly, bypassing this guard.
-  if (expandedIds.size > 0) return;
   try {
     const res = await fetch(`${API_BASE}/api/sessions`);
     if (!res.ok) throw new Error('failed to load sessions');
-    const sessions = await res.json();
-    lastSessions = sessions || [];
+    const text = await res.text();
     lastSessionsOk = Date.now();
     connBannerEl.hidden = true;
-    renderSessions(lastSessions);
+    // Expanded cards live in expandedIds, so a rebuild keeps them open. An
+    // unchanged list is not rebuilt at all, which keeps focus, text selection
+    // and scroll where they are; a changed one puts focus back after.
+    if (text === lastSessionsText) return;
+    lastSessionsText = text;
+    lastSessions = JSON.parse(text) || [];
+    keepFocus(() => renderSessions(lastSessions));
   } catch (e) {
     // Keep the last list on screen and say so: wiping it hid what was there
     // and the next poll then flickered it back.
@@ -1409,6 +1429,7 @@ function buildCard(s) {
     }
     card.appendChild(renderOutputPanel(s));
   }
+  tagFocus(card, s.id);
   return card;
 }
 
@@ -1523,7 +1544,10 @@ async function refreshParked() {
   try {
     const res = await fetch(`${API_BASE}/api/parked`);
     if (!res.ok) return;
-    renderParked((await res.json()) || []);
+    const text = await res.text();
+    if (text === lastParkedText) return;
+    lastParkedText = text;
+    keepFocus(() => renderParked(JSON.parse(text) || []));
   } catch (e) {
     // a failed poll keeps the last list on screen
   }
@@ -1537,7 +1561,10 @@ async function refreshHistory() {
   try {
     const res = await fetch(`${API_BASE}/api/history`);
     if (!res.ok) return;
-    renderHistory((await res.json()) || []);
+    const text = await res.text();
+    if (text === lastHistoryText) return;
+    lastHistoryText = text;
+    keepFocus(() => renderHistory(JSON.parse(text) || []));
   } catch (e) {
     // a failed poll keeps the last list on screen
   }
@@ -1578,6 +1605,7 @@ function renderHistory(items) {
     resumeBtn.addEventListener('click', () => onResumeHistory(resumeBtn, h));
     actions.appendChild(resumeBtn);
     card.appendChild(actions);
+    tagFocus(card, 'h:' + h.uuid);
     historyEl.appendChild(card);
   }
 }
@@ -1637,6 +1665,7 @@ function renderParked(items) {
     delBtn.addEventListener('click', () => onDeleteParked(delBtn, p));
     actions.appendChild(delBtn);
     card.appendChild(actions);
+    tagFocus(card, 'p:' + p.slug);
     parkedEl.appendChild(card);
   }
 }
@@ -2029,6 +2058,8 @@ loadHosts().then(() => { loadFolders(); refreshSessions(); refreshParked(); refr
 setInterval(refreshSessions, 4000);
 setInterval(refreshParked, 4000);
 setInterval(refreshHistory, 30000);
+// Unchanged polls skip the rebuild, so relative times ("5m ago") get their own refresh.
+setInterval(() => keepFocus(() => { renderSessions(lastSessions); renderParked(lastParked); renderHistory(lastHistory); }), 60000);
 setInterval(loadHosts, 30000);
 </script>
 </body>
