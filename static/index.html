@@ -583,6 +583,26 @@
     font-size: 17px;
     font-weight: 600;
   }
+  .shell-out {
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    background: #0b0b0d;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 45vh;
+    min-height: 4.5em;
+    overflow-y: auto;
+  }
+  .shell-status { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .shell-status.bad { color: #ff453a; }
+  .shell-row { display: flex; gap: 8px; margin-top: 10px; }
+  .shell-row input { flex: 1; min-width: 0; }
+  .shell-row button { flex: none; width: auto; margin-top: 0; padding: 0 16px; min-height: 44px; font-size: 15px; }
+  .shell-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
   .spawn-btn:disabled { opacity: 0.5; }
   .spawn-btn:active { opacity: 0.7; }
   .toast {
@@ -620,6 +640,7 @@
         <button id="fav-btn" class="icon-btn" type="button" aria-label="Favorites" aria-haspopup="true" aria-expanded="false">★<span id="fav-count" class="fav-count"></span></button>
         <div id="fav-dropdown" class="fav-dropdown"></div>
       </div>
+      <button id="shell-btn" class="icon-btn" type="button" aria-label="Run a command on this host" hidden>&gt;_</button>
       <button id="add-btn" class="icon-btn primary" type="button" aria-label="New session">+</button>
     </div>
   </div>
@@ -757,6 +778,36 @@
     </details>
 
     <button id="spawn-btn" class="spawn-btn">Start session</button>
+  </div>
+</div>
+
+<div id="shell-backdrop" class="modal-backdrop">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="shell-title">
+    <div class="modal-header">
+      <h2 id="shell-title">Run command</h2>
+      <button id="shell-close" class="modal-close" type="button" aria-label="Close">✕</button>
+    </div>
+
+    <div id="shell-host-row" hidden>
+      <label for="shell-host">Host</label>
+      <select id="shell-host"></select>
+    </div>
+
+    <label for="shell-cwd">Folder</label>
+    <input id="shell-cwd" type="text" placeholder="under a root; blank = home" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
+
+    <label for="shell-cmd">Command</label>
+    <textarea id="shell-cmd" class="shell-cmd" rows="3" placeholder="runs under bash -c, no terminal" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+
+    <button id="shell-run" class="spawn-btn" type="button">Run</button>
+
+    <pre id="shell-out" class="shell-out" aria-live="polite" hidden></pre>
+    <div id="shell-status" class="shell-status" hidden></div>
+    <div id="shell-reply-row" class="shell-row" hidden>
+      <input id="shell-reply" type="text" placeholder="reply to a prompt, sent with Enter" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
+      <button id="shell-send" class="spawn-btn" type="button">Send</button>
+      <button id="shell-stop" class="spawn-btn" type="button">Stop</button>
+    </div>
   </div>
 </div>
 
@@ -1994,6 +2045,7 @@ async function loadHosts() {
   const local = hosts.find((h) => h.local);
   hostInput.value = hosts.some((h) => h.name === prev && h.online) ? prev : (local ? local.name : '');
   hostRowEl.hidden = hosts.length < 2;
+  shellBtnEl.hidden = !hosts.some((h) => h.local && h.shell);
 }
 
 hostInput.addEventListener('change', () => {
@@ -2101,20 +2153,158 @@ document.addEventListener('click', (e) => {
 });
 // Keep Tab inside the open dialog: the page behind it is not reachable.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Tab' || !modalBackdropEl.classList.contains('show')) return;
-  const items = [...modalBackdropEl.querySelectorAll('button, input, select, textarea, summary, a[href], [tabindex]:not([tabindex="-1"])')]
+  const bd = shellBackdropEl.classList.contains('show') ? shellBackdropEl : modalBackdropEl;
+  if (e.key !== 'Tab' || !bd.classList.contains('show')) return;
+  const items = [...bd.querySelectorAll('button, input, select, textarea, summary, a[href], [tabindex]:not([tabindex="-1"])')]
     .filter((n) => !n.disabled && n.offsetParent !== null);
   if (!items.length) return;
   const first = items[0], last = items[items.length - 1];
-  if (!modalBackdropEl.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  if (!bd.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
   else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (favDropdownEl.classList.contains('show')) closeFavDropdown();
+  else if (shellBackdropEl.classList.contains('show')) closeShell();
   else if (modalBackdropEl.classList.contains('show')) closeModal();
 });
+
+// Host commands: one bash -c job at a time in this dialog, polled while it
+// runs. Only shown when the local host runs with -allow-shell.
+const shellBtnEl = document.getElementById('shell-btn');
+const shellBackdropEl = document.getElementById('shell-backdrop');
+const shellHostRowEl = document.getElementById('shell-host-row');
+const shellHostEl = document.getElementById('shell-host');
+const shellCwdEl = document.getElementById('shell-cwd');
+const shellCmdEl = document.getElementById('shell-cmd');
+const shellRunEl = document.getElementById('shell-run');
+const shellOutEl = document.getElementById('shell-out');
+const shellStatusEl = document.getElementById('shell-status');
+const shellReplyRowEl = document.getElementById('shell-reply-row');
+const shellReplyEl = document.getElementById('shell-reply');
+let shellJob = null;     // {id, host, offset}
+let shellTimer = null;
+let shellOpener = null;
+
+function shellPath(suffix) {
+  return `${API_BASE}/api/shell${suffix || ''}`;
+}
+function setShellStatus(text, bad) {
+  shellStatusEl.hidden = !text;
+  shellStatusEl.textContent = text || '';
+  shellStatusEl.classList.toggle('bad', !!bad);
+}
+function openShell() {
+  closeFavDropdown();
+  shellHostEl.textContent = '';
+  for (const h of hosts) {
+    const o = el('option', null, h.online ? h.name : h.name + ' (offline)');
+    o.value = h.name;
+    o.disabled = !h.online;
+    shellHostEl.appendChild(o);
+  }
+  const local = hosts.find((h) => h.local);
+  shellHostEl.value = local ? local.name : '';
+  shellHostRowEl.hidden = hosts.length < 2;
+  shellOpener = document.activeElement;
+  shellBackdropEl.classList.add('show');
+  shellCmdEl.focus();
+}
+function closeShell() {
+  shellBackdropEl.classList.remove('show');
+  if (shellOpener && shellOpener.isConnected) shellOpener.focus();
+  shellOpener = null;
+}
+function shellFinished(v) {
+  clearTimeout(shellTimer);
+  shellTimer = null;
+  shellRunEl.disabled = false;
+  shellReplyRowEl.hidden = true;
+  if (v.error) setShellStatus(`${v.error} (exit ${v.exit})`, true);
+  else setShellStatus(`exit ${v.exit}`, v.exit !== 0);
+}
+function appendShellOut(v) {
+  if (!v.output) return;
+  const pinned = shellOutEl.scrollTop + shellOutEl.clientHeight >= shellOutEl.scrollHeight - 8;
+  shellOutEl.textContent += v.output;
+  if (pinned) shellOutEl.scrollTop = shellOutEl.scrollHeight;
+}
+async function pollShell() {
+  const job = shellJob;
+  if (!job) return;
+  try {
+    const res = await fetch(shellPath(`/${job.id}?since=${job.offset}`) + hostQAmp(job.host));
+    const v = await res.json();
+    if (!res.ok) throw new Error(v.error || 'poll failed');
+    if (job !== shellJob) return;
+    appendShellOut(v);
+    job.offset = v.offset;
+    if (!v.running) { shellFinished(v); return; }
+  } catch (e) {
+    if (job !== shellJob) return;
+    setShellStatus(e.message, true);
+  }
+  shellTimer = setTimeout(pollShell, 700);
+}
+function hostQAmp(host) { return host ? `&host=${encodeURIComponent(host)}` : ''; }
+
+async function runShell() {
+  const command = shellCmdEl.value.trim();
+  if (!command) { toast('Type a command first'); return; }
+  const host = shellHostEl.value;
+  shellRunEl.disabled = true;
+  clearTimeout(shellTimer);
+  shellJob = null;
+  shellOutEl.textContent = '';
+  shellOutEl.hidden = false;
+  setShellStatus('running…');
+  try {
+    const res = await fetch(shellPath() + hostQ(host), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cwd: shellCwdEl.value.trim(), command }),
+    });
+    const v = await res.json();
+    if (!res.ok) throw new Error(v.error || 'failed to start');
+    shellJob = { id: v.id, host, offset: v.offset };
+    shellOutEl.textContent = v.output;
+    shellReplyRowEl.hidden = false;
+    if (!v.running) { shellFinished(v); return; }
+    shellTimer = setTimeout(pollShell, 500);
+  } catch (e) {
+    shellRunEl.disabled = false;
+    setShellStatus(e.message, true);
+  }
+}
+async function shellSend() {
+  if (!shellJob) return;
+  const text = shellReplyEl.value;
+  shellReplyEl.value = '';
+  try {
+    const res = await fetch(shellPath(`/${shellJob.id}/input`) + hostQ(shellJob.host), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error || 'send failed');
+  } catch (e) { toast(e.message); }
+}
+async function shellStop() {
+  if (!shellJob) return;
+  try {
+    const res = await fetch(shellPath(`/${shellJob.id}/stop`) + hostQ(shellJob.host), { method: 'POST' });
+    if (!res.ok) throw new Error((await res.json()).error || 'stop failed');
+  } catch (e) { toast(e.message); }
+}
+
+shellBtnEl.addEventListener('click', openShell);
+document.getElementById('shell-close').addEventListener('click', closeShell);
+shellBackdropEl.addEventListener('click', (e) => { if (e.target === shellBackdropEl) closeShell(); });
+shellRunEl.addEventListener('click', runShell);
+document.getElementById('shell-send').addEventListener('click', shellSend);
+document.getElementById('shell-stop').addEventListener('click', shellStop);
+shellReplyEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); shellSend(); } });
 
 // Each section folds to its header (the count stays visible). The choice is a
 // per-device convenience, so it lives in localStorage and the page works
