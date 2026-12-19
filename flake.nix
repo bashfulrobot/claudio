@@ -122,6 +122,16 @@
               '';
             };
 
+            allowShell = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = ''
+                Let the web UI run shell commands on this host as the service
+                user (-allow-shell). claudio has no auth, so anyone who can
+                reach the port gets a shell: restrict it with Tailscale ACLs.
+              '';
+            };
+
             claudeBinary = lib.mkOption {
               type = lib.types.str;
               default = "claude";
@@ -156,6 +166,7 @@
                   + " -addr ${cfg.listenAddr}"
                   + " -claude-bin ${cfg.claudeBinary}"
                   + " -git-bin ${cfg.gitBinary}"
+                  + lib.optionalString cfg.allowShell " -allow-shell"
                   + lib.optionalString (cfg.roots != [ ]) " -roots ${lib.concatStringsSep "," cfg.roots}"
                   + lib.optionalString (cfg.hostName != null) " -host-name ${lib.escapeShellArg cfg.hostName}"
                   + lib.optionalString (cfg.peers != { }) (

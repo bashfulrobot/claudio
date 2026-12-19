@@ -73,6 +73,7 @@ phone without exposing it to the whole LAN.
 | `-git-bin` | `git` | Path to the `git` binary, used to decide whether a new session can be worktree-isolated |
 | `-roots` | `~/git,~/dev` | Comma-separated project root dirs offered in the folder picker |
 | `-host-name` | short hostname | Label for this host in the session list |
+| `-allow-shell` | off | Show a `>_` button that runs shell commands on this host (see Host commands) |
 | `-peers` | none | Other claudio instances, `name=http://tailscale-ip:8787`, comma-separated |
 
 ### Multiple hosts
@@ -92,6 +93,15 @@ claudio -addr 100.64.0.1:8787 -host-name nix -peers mac=http://100.64.0.2:8787
 - On NixOS set `services.claudio.hostName` and `services.claudio.peers` (name to base URL).
 - There is no auth between instances. Restrict the port with Tailscale ACLs to your phone and the main host.
 - Favorites are stored in the browser and apply to every host, so a favorite from one host may not exist on another.
+
+### Host commands
+
+For things claude can't run itself (sudo, an auth flow). Off by default; start with `-allow-shell` (`services.claudio.allowShell = true` on NixOS) and a `>_` button appears in the header.
+
+- Runs `bash -c <command>` as the claudio user, in a folder under `-roots` (blank = home). Output is polled; a reply line writes to stdin; Stop kills the process group. Jobs time out after 30 minutes; the last 256 KB of output and 20 jobs are kept in memory.
+- No terminal (stdlib only): anything that needs a tty, such as a password prompt or vim, will not work. Use `sudo -n` or a command that reads stdin.
+- There is no auth, so anyone who can reach the port gets a shell as that user. Restrict the port with Tailscale ACLs and prefer `tailscale serve`. The cross-origin check applies, DNS rebinding does not.
+- `?host=<peer>` works as for other routes, but each peer needs its own `-allow-shell`. The button shows only when this host has it on.
 
 ### Workspace trust
 
@@ -116,6 +126,7 @@ claudio -addr 100.64.0.1:8787 -host-name nix -peers mac=http://100.64.0.2:8787
 | `POST` | `/api/parked/bulk` | `{"action":"resume"\|"remove","ids":[slugs…]}`; one result per slug |
 | `POST` | `/api/history/bulk` | `{"action":"resume","ids":[uuids…]}`; one result per conversation |
 | `POST` | `/api/parked/{slug}/resume` | Respawn the stopped session, or fork the saved conversation into a new one in the same folder |
+| `GET`/`POST` | `/api/shell`, `/api/shell/{id}[/input\|/stop]` | Host commands, 403 unless `-allow-shell` |
 | `GET` | `/api/folders` | List immediate subdirectories of the configured roots |
 
 `POST /api/sessions` body:

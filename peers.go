@@ -30,6 +30,7 @@ type HostInfo struct {
 	Name   string `json:"name"`
 	Local  bool   `json:"local,omitempty"`
 	Online bool   `json:"online"`
+	Shell  bool   `json:"shell,omitempty"` // host commands enabled (local entry only)
 }
 
 // parsePeers reads "name=http://host:port,name2=http://..." from the -peers flag.
@@ -228,7 +229,7 @@ func (s *Server) listAllHistory(includePeers bool) ([]HistoryItem, error) {
 // hostsStatus pings every peer concurrently. The local host is always online.
 func (s *Server) hostsStatus() []HostInfo {
 	out := make([]HostInfo, 1+len(s.peers))
-	out[0] = HostInfo{Name: s.hostName, Local: true, Online: true}
+	out[0] = HostInfo{Name: s.hostName, Local: true, Online: true, Shell: s.allowShell}
 	var wg sync.WaitGroup
 	for i, p := range s.peers {
 		out[i+1].Name = p.Name
