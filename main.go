@@ -16,7 +16,6 @@ func main() {
 	rootsFlag := flag.String("roots", defaultRoots(), "comma-separated project root directories to offer in the folder picker")
 	hostFlag := flag.String("host-name", defaultHostName(), "label for this host in the session list")
 	peersFlag := flag.String("peers", "", "other claudio instances as name=http://tailscale-ip:8787, comma-separated")
-	allowShell := flag.Bool("allow-shell", false, "let the web UI run shell commands on this host as the claudio user (no auth: restrict the port)")
 	flag.Parse()
 
 	peers, err := parsePeers(*peersFlag)
@@ -33,9 +32,8 @@ func main() {
 	}
 
 	srv := NewServer(*claudeBin, *gitBin, roots, *hostFlag, peers)
-	srv.allowShell = *allowShell
 
-	log.Printf("claudio %q listening on %s (roots: %v, peers: %v, shell: %v)", *hostFlag, *addr, roots, peers, *allowShell)
+	log.Printf("claudio %q listening on %s (roots: %v, peers: %v)", *hostFlag, *addr, roots, peers)
 	if err := http.ListenAndServe(*addr, srv); err != nil {
 		log.Fatal(err)
 	}

@@ -24,11 +24,7 @@ type Server struct {
 	roots     []string
 	hostName  string // label for this instance in the merged session list
 	peers     []Peer // other claudio instances, see peers.go
-	// allowShell turns on /api/shell (host commands, see shell.go). Set after
-	// NewServer from the -allow-shell flag; off by default.
-	allowShell bool
-	shell      shellJobs
-	mux        *http.ServeMux
+	mux       *http.ServeMux
 }
 
 func NewServer(claudeBin, gitBin string, roots []string, hostName string, peers []Peer) *Server {
@@ -90,8 +86,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/sessions/", s.handleSessionByID)
 	s.mux.HandleFunc("/api/folders", s.handleFolders)
 	s.mux.HandleFunc("/api/hosts", s.handleHosts)
-	s.mux.HandleFunc("/api/shell", s.handleShell)
-	s.mux.HandleFunc("/api/shell/", s.handleShell)
 	s.mux.HandleFunc("/api/parked", s.handleParked)
 	s.mux.HandleFunc("/api/parked/", s.handleParkedBySlug)
 	s.mux.HandleFunc("/api/history", s.handleHistory)
